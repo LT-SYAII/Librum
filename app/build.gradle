@@ -1,5 +1,12 @@
 plugins { id 'com.android.application' }
 
+// Release credentials never live in this repository. Point LIBRUM_SIGNING_DIR at a folder holding
+// librum-release.p12 and password.txt; it defaults to ~/.librum-signing (see README.md).
+def signingDir = new File(System.getenv('LIBRUM_SIGNING_DIR') ?: "${System.getProperty('user.home')}/.librum-signing")
+def signingKey = new File(signingDir, 'librum-release.p12')
+def signingPassword = new File(signingDir, 'password.txt')
+def signingReady = signingKey.isFile() && signingPassword.isFile()
+
 android {
     namespace 'app.librum.reader'
     compileSdk 36
@@ -9,8 +16,29 @@ android {
         minSdk 26
         targetSdk 36
         versionCode 1
-        versionName '1.0'
+        versionName '0.1.0'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+    }
+
+    signingConfigs {
+        release {
+            if (signingReady) {
+                storeFile signingKey
+                def secret = signingPassword.text.trim()
+                storePassword secret
+                keyAlias 'librum'
+                keyPassword secret
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (signingReady) signingConfig signingConfigs.release
+        }
     }
 
     compileOptions {

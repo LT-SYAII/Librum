@@ -30,4 +30,16 @@ The installable APK is `app/build/outputs/apk/debug/app-debug.apk`. With an atta
 
 `testDebugUnitTest` runs parser, persistence, and reader UI checks on the host. `./gradlew connectedDebugAndroidTest` runs the PDF rendering check using the Android PDF engine on a connected device or emulator.
 
+## Release builds
+
+`./gradlew assembleRelease` shrinks the app with R8 and signs the APK when it finds a signing folder. Point `LIBRUM_SIGNING_DIR` at one, or leave it unset to use `~/.librum-signing`, which holds `librum-release.p12` and `password.txt`. Without it the build still succeeds but leaves the APK unsigned, so it cannot be installed.
+
+Keep a backup of that folder. Android only installs an update over an existing app when both are signed with the same key, and the password cannot be recovered from the key store. To create a new key in a fresh folder:
+
+```sh
+keytool -genkeypair -keystore ~/.librum-signing/librum-release.p12 -storetype PKCS12 -alias librum -keyalg RSA -keysize 2048 -validity 10950
+```
+
+The signed APK is `app/build/outputs/apk/release/app-release.apk`. `app/build/outputs/mapping/release/mapping.txt` translates the obfuscated names in that build back to source, which you need to read a crash stack trace from a release build. Keep it with the release it belongs to.
+
 The implementation, book jackets, launcher icon, and bundled stories were created for Librum. [Llunevie](https://github.com/Llunatics/Llunevie) inspired the choice of reader and collection features.
