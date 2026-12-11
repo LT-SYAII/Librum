@@ -30,4 +30,4 @@ The installable APK is `app/build/outputs/apk/debug/app-debug.apk`. With an atta
 
 `testDebugUnitTest` runs parser, persistence, and reader UI checks on the host. `./gradlew connectedDebugAndroidTest` runs the PDF rendering check using the Android PDF engine on a connected device or emulator.
 
-The implementation, book jackets, and bundled stories were created for Librum. [Llunevie](https://github.com/Llunatics/Llunevie) inspired the choice of reader and collection features.
+The implementation, book jackets, launcher icon, and bundled stories were created for Librum. [Llunevie](https://github.com/Llunatics/Llunevie) inspired the choice of reader and collection features.
