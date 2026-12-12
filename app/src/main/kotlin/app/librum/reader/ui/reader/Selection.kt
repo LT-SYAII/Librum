@@ -213,20 +213,20 @@ fun SelectableText(
                                     .clip(RoundedCornerShape(14.dp))
                                     .clickable { act("highlight:$index") }
                                     .semantics { contentDescription = "Highlight in ${HighlightNames[index]}" }
-                                    .padding(horizontal = 9.dp, vertical = 14.dp)
+                                    .padding(horizontal = 8.dp, vertical = 14.dp)
                                     .size(16.dp)
                                     .clip(CircleShape)
                                     .background(color),
                             )
                         }
-                        listOf("Note", "Copy").forEach { label ->
+                        listOf("Note", "Copy", "Translate").forEach { label ->
                             BasicText(
                                 text = label,
                                 style = TextStyle(color = paper, fontSize = 14.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.1.sp),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(14.dp))
                                     .clickable { act(label.lowercase()) }
-                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                    .padding(horizontal = 10.dp, vertical = 12.dp),
                             )
                         }
                     }

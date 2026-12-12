@@ -193,6 +193,7 @@ fun ReaderScreen(
     var sheet by rememberSaveable { mutableStateOf("") }
     var finish by rememberSaveable { mutableStateOf(false) }
     var pendingNote by remember { mutableStateOf<IntRange?>(null) }
+    var translating by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
     var titles by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -298,6 +299,20 @@ fun ReaderScreen(
         if (at != Int.MAX_VALUE) store.savePosition(current, index, at, index * 100 / current.count.coerceAtLeast(1))
     }
 
+    fun pageTextForTranslation(): String {
+        val plain = chapter?.plain ?: return ""
+        if (plain.isEmpty()) return ""
+        val text = if (paged) {
+            val leaf = leaves.getOrNull(pager.settledPage) ?: return ""
+            val first = leaf.first().first
+            val last = leaf.last().last
+            plain.substring(first.coerceIn(0, plain.length), (last + 1).coerceIn(0, plain.length))
+        } else {
+            plain.substring(anchor.coerceIn(0, plain.length)).take(4000)
+        }
+        return text.replace(Picture.toString(), " ").trim()
+    }
+
     fun act(action: String, base: Int) {
         val current = book ?: return
         val text = chapter?.plain ?: return
@@ -310,6 +325,7 @@ fun ReaderScreen(
         when (command) {
             "highlight" -> store.change { it.mark(current.id, index, start, end, text.substring(start, end), null, color) }
             "note" -> pendingNote = start until end
+            "translate" -> translating = pageTextForTranslation()
         }
         selection.clear()
     }
@@ -476,7 +492,7 @@ fun ReaderScreen(
 
     // The reader goes immersive once the controls are hidden; any dialog brings the bars back.
     val view = LocalView.current
-    val overlay = sheet.isNotEmpty() || finish || pendingNote != null || error != null
+    val overlay = sheet.isNotEmpty() || finish || pendingNote != null || translating != null || error != null
     DisposableEffect(view) { onDispose { setSystemBars(view, shown = true, darkIcons = !systemDark) } }
     LaunchedEffect(view, chrome, overlay, colors.dark) { setSystemBars(view, chrome || overlay, darkIcons = !colors.dark) }
     DisposableEffect(view, settings.keepAwake) {
@@ -734,6 +750,9 @@ fun ReaderScreen(
                 },
                 onDismiss = { sheet = "" },
             )
+        }
+        translating?.let { source ->
+            TranslateSheet(source) { translating = null }
         }
         pendingNote?.let { range ->
             val quote = body?.plain?.substring(range.first.coerceAtLeast(0), (range.last + 1).coerceAtMost(body?.plain?.length ?: 0)).orEmpty()

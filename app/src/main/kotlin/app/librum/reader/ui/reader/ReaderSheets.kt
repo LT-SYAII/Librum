@@ -2,6 +2,7 @@
 
 package app.librum.reader.ui.reader
 
+import android.content.ClipData
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +29,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -43,8 +46,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,6 +58,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,7 +74,9 @@ import app.librum.reader.data.ReaderSettings
 import app.librum.reader.data.Spacing
 import app.librum.reader.data.readerColors
 import app.librum.reader.ui.LibrumIcons
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private const val Sample = "Every morning at six, Ina lowered a white enamel mug down the side of the quay. " +
@@ -460,6 +469,123 @@ fun SearchSheet(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Translates the page on screen with either Google's web translation or ML Kit on device. */
+@Composable
+fun TranslateSheet(sourceText: String, onDismiss: () -> Unit) {
+    var engine by rememberSaveable { mutableIntStateOf(0) }
+    var from by rememberSaveable { mutableStateOf("en") }
+    var to by rememberSaveable { mutableStateOf("id") }
+    var result by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var working by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(engine, from, to, sourceText) {
+        working = true
+        result = null
+        error = null
+        try {
+            result = if (engine == 0) googleTranslate(sourceText, from, to) else mlkitTranslate(sourceText, from, to)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = e.message ?: "Could not translate this page."
+        } finally {
+            working = false
+        }
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            Text("Translate page", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                "${sourceText.length} characters · ${languageName(from)} to ${languageName(to)}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = engine == 0, onClick = { engine = 0 }, label = { Text("Google online") })
+                FilterChip(selected = engine == 1, onClick = { engine = 1 }, label = { Text("ML Kit on device") })
+            }
+            LanguageRow("From", from) { from = it }
+            LanguageRow("To", to) { to = it }
+            if (engine == 1) {
+                Text(
+                    "The first use of a language pair downloads its model.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            when {
+                working -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Translating…", style = MaterialTheme.typography.bodyMedium)
+                }
+                error != null -> Text(
+                    error!!,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                result != null -> {
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        BasicText(
+                            result!!,
+                            style = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSecondaryContainer),
+                            modifier = Modifier
+                                .heightIn(max = 260.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(14.dp),
+                        )
+                    }
+                    TextButton(onClick = {
+                        val translation = result ?: return@TextButton
+                        scope.launch {
+                            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Translation", translation)))
+                        }
+                    }) { Text("Copy translation") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LanguageRow(label: String, chosen: String, onPick: (String) -> Unit) {
+    Text(
+        label,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 12.dp, bottom = 6.dp),
+    )
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        TranslateLanguages.forEach { language ->
+            FilterChip(
+                selected = chosen == language.tag,
+                onClick = { onPick(language.tag) },
+                label = { Text(language.label) },
+            )
         }
     }
 }

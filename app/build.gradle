@@ -18,8 +18,8 @@ android {
         applicationId 'app.librum.reader'
         minSdk 26
         targetSdk 37
-        versionCode 3
-        versionName '0.3.0'
+        versionCode 4
+        versionName '0.4.0'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 
@@ -70,6 +70,7 @@ kotlin {
 
 dependencies {
     implementation 'org.jsoup:jsoup:1.18.3'
+    implementation 'com.google.mlkit:translate:17.0.3'
 
     def composeBom = platform('androidx.compose:compose-bom:2026.02.01')
     implementation composeBom

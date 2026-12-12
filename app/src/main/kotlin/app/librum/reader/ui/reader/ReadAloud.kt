@@ -12,8 +12,9 @@ import androidx.compose.runtime.setValue
 import java.util.Locale
 
 /**
- * Reads a chapter aloud with the platform voice, one sentence at a time, and reports the range
- * being spoken so the reader can follow along.
+ * Reads a chapter aloud with the platform voice in paragraph-sized chunks. Chunks are large enough
+ * that the engine never drops a sentence between utterances, and the range being spoken is reported
+ * so the reader can follow along.
  */
 class ReadAloud(context: Context) {
     var speaking: IntRange? by mutableStateOf(null)
@@ -24,7 +25,7 @@ class ReadAloud(context: Context) {
     private val main = Handler(Looper.getMainLooper())
     private var engine: TextToSpeech? = null
     private var ready = false
-    private var sentences: List<IntRange> = emptyList()
+    private var chunks: List<IntRange> = emptyList()
     private var index = 0
     private var text = ""
 
@@ -37,14 +38,26 @@ class ReadAloud(context: Context) {
                     object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) {
                             val at = utteranceId?.substringAfterLast('-')?.toIntOrNull() ?: return
+                            main.post { if (at == index) speaking = chunks.getOrNull(at) }
+                        }
+
+                        override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
+                            val at = utteranceId?.substringAfterLast('-')?.toIntOrNull() ?: return
                             main.post {
-                                index = at
-                                speaking = sentences.getOrNull(at)
+                                val chunk = chunks.getOrNull(at) ?: return@post
+                                if (at != index) return@post
+                                speaking = (chunk.first + start) until (chunk.first + end).coerceAtMost(chunk.last + 1)
                             }
                         }
 
                         override fun onDone(utteranceId: String?) {
-                            main.post { next() }
+                            val at = utteranceId?.substringAfterLast('-')?.toIntOrNull() ?: return
+                            main.post {
+                                // A stale callback from a flushed utterance must not skip the next chunk.
+                                if (at != index) return@post
+                                index++
+                                speak()
+                            }
                         }
 
                         @Deprecated("Deprecated in Java")
@@ -63,29 +76,23 @@ class ReadAloud(context: Context) {
             pause()
             return
         }
-        if (sentences.isEmpty() || text != plain) {
+        if (chunks.isEmpty() || text != plain) {
             text = plain
-            sentences = sentencesOf(plain)
+            chunks = speechChunks(plain)
         }
-        index = sentences.indexOfFirst { it.last >= from }.coerceAtLeast(0)
+        index = chunks.indexOfFirst { it.last >= from }.coerceAtLeast(0)
         playing = true
         speak()
     }
 
     private fun speak() {
         if (!ready || !playing) return
-        val range = sentences.getOrNull(index) ?: run {
+        val range = chunks.getOrNull(index) ?: run {
             stop()
             return
         }
         speaking = range
-        engine?.speak(text.substring(range), TextToSpeech.QUEUE_FLUSH, Bundle(), "sentence-$index")
-    }
-
-    private fun next() {
-        if (!playing) return
-        index++
-        if (index >= sentences.size) stop() else speak()
+        engine?.speak(text.substring(range), TextToSpeech.QUEUE_FLUSH, Bundle(), "chunk-$index")
     }
 
     fun pause() {
@@ -125,4 +132,41 @@ fun sentencesOf(text: String): List<IntRange> {
     }
     if (start < text.length && text.substring(start).isNotBlank()) result += start until text.length
     return result
+}
+
+/**
+ * Groups whole sentences into chunks below the engine's input limit, so one utterance carries a
+ * paragraph instead of a single sentence that could be lost between callbacks.
+ */
+fun speechChunks(text: String, limit: Int = 2000): List<IntRange> {
+    val chunks = ArrayList<IntRange>()
+    var start = -1
+    var end = -1
+    fun flush() {
+        if (start >= 0) {
+            var from = start
+            while (end - from > limit) {
+                chunks += from until from + limit
+                from += limit
+            }
+            chunks += from until end
+        }
+        start = -1
+        end = -1
+    }
+    for (sentence in sentencesOf(text)) {
+        if (start < 0) {
+            start = sentence.first
+            end = sentence.last + 1
+        } else if (sentence.last + 1 - start <= limit) {
+            end = sentence.last + 1
+        } else {
+            flush()
+            start = sentence.first
+            end = sentence.last + 1
+        }
+        if (end - start >= limit) flush()
+    }
+    flush()
+    return chunks
 }
