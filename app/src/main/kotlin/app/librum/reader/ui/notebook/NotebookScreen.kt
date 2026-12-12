@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.Button
@@ -40,10 +42,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,7 +74,7 @@ fun NotebookScreen(store: LibraryStore, onOpen: (Library.Mark) -> Unit) {
     val marks by store.marks.collectAsStateWithLifecycle()
     val books by store.books.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<Library.Mark?>(null) }
-    val known = remember(books) { books.associateBy { it.id } }
+    val known = remember(books) { books.orEmpty().associateBy { it.id } }
     val grouped = remember(marks, known) {
         marks.filter { known.containsKey(it.book) }.groupBy { it.book }
     }
@@ -113,7 +115,8 @@ fun NotebookScreen(store: LibraryStore, onOpen: (Library.Mark) -> Unit) {
     }
 
     editing?.let { mark ->
-        EditNoteSheet(
+        NoteEditorSheet(
+            title = "Edit note",
             quote = mark.quote,
             note = mark.note,
             onSave = {
@@ -312,18 +315,19 @@ private fun SavedPlace(mark: Library.Mark, book: Book, onOpen: () -> Unit, onEdi
 }
 
 @Composable
-private fun EditNoteSheet(quote: String, note: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
-    var text by remember(note) { mutableStateOf(note) }
+internal fun NoteEditorSheet(title: String, quote: String, note: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    var text by rememberSaveable(note) { mutableStateOf(note) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier
                 .fillMaxWidth()
                 .imePadding()
                 .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 24.dp),
         ) {
-            Text("Edit note", style = MaterialTheme.typography.headlineSmall)
+            Text(title, style = MaterialTheme.typography.headlineSmall)
             if (quote.isNotBlank()) {
                 Surface(
                     shape = MaterialTheme.shapes.small,

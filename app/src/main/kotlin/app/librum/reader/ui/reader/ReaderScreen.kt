@@ -97,13 +97,16 @@ import app.librum.reader.data.LibraryStore
 import app.librum.reader.data.ReaderPreferences
 import app.librum.reader.data.readerColors
 import app.librum.reader.ui.library.Jacket
+import app.librum.reader.ui.notebook.NoteEditorSheet
 import app.librum.reader.ui.LibrumIcons
 import app.librum.reader.ui.location
 import app.librum.reader.ui.sharedJacket
 import app.librum.reader.ui.theme.LocalBrandColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -127,7 +130,7 @@ fun ReaderScreen(
     onBack: () -> Unit,
     visibility: AnimatedVisibilityScope?,
 ) {
-    val books by store.books.collectAsStateWithLifecycle()
+    val books = store.books.collectAsStateWithLifecycle().value
     val allMarks by store.marks.collectAsStateWithLifecycle()
     val settings by preferences.settings.collectAsStateWithLifecycle()
     val systemDark = isSystemInDarkTheme()
@@ -141,7 +144,7 @@ fun ReaderScreen(
     val layoutDirection = LocalLayoutDirection.current
     val brand = LocalBrandColors.current
 
-    val book = books.firstOrNull { it.id == bookId }
+    val book = books?.firstOrNull { it.id == bookId }
     val pdf = book?.pdf() == true
     val paged = book != null && !pdf && settings.flow == Flow.PAGED
 
@@ -360,25 +363,28 @@ fun ReaderScreen(
         val offset = anchor.coerceIn(0, (chapter.plain.length - 1).coerceAtLeast(0))
         scroll.scrollTo(layout.getLineTop(layout.getLineForOffset(offset)).roundToInt())
         savePosition(section, offset)
-        snapshotFlow { if (scroll.isScrollInProgress) null else scroll.value }.drop(1).filterNotNull().collect { y ->
-            savePosition(section, layout.getLineStart(layout.getLineForVerticalPosition(y.toFloat())))
+        // Changing the viewport can clamp its pixel offset without the reader moving at all.
+        snapshotFlow { scroll.isScrollInProgress }.drop(1).filter { !it }.collect {
+            val line = layout.getLineForVerticalPosition(scroll.value.toFloat())
+            savePosition(section, layout.getLineStart(line))
         }
     }
     LaunchedEffect(pdf, book?.id, section >= 0, areaWidth, areaHeight, settings.zoom, jumpRequest, attempt) {
         if (!pdf || section < 0 || areaWidth == 0 || areaHeight == 0) return@LaunchedEffect
         val target = section.coerceIn(0, book.count - 1)
-        val fraction = anchor.coerceIn(0, 10_000) / 10_000f
+        val restored = anchor.coerceIn(0, 10_000)
         list.scrollToItem(target)
         val height = snapshotFlow { pdfHeights[target] }.filterNotNull().first()
-        list.scrollToItem(target, ((height - areaHeight).coerceAtLeast(0) * fraction).roundToInt())
-        snapshotFlow {
+        list.scrollToItem(target, ((height - areaHeight).coerceAtLeast(0) * (restored / 10_000f)).roundToInt())
+        savePosition(target, restored)
+        snapshotFlow { list.isScrollInProgress }.drop(1).collectLatest { moving ->
+            if (moving) return@collectLatest
             val first = list.firstVisibleItemIndex
-            val pageHeight = pdfHeights[first]
-            if (list.isScrollInProgress || pageHeight == null) null else {
-                val range = (pageHeight - areaHeight).coerceAtLeast(1)
-                first to (10_000f * list.firstVisibleItemScrollOffset / range).roundToInt().coerceIn(0, 10_000)
-            }
-        }.filterNotNull().collect { (index, offset) -> savePosition(index, offset) }
+            val pageHeight = snapshotFlow { pdfHeights[first] }.filterNotNull().first()
+            val range = (pageHeight - areaHeight).coerceAtLeast(1)
+            val offset = (10_000f * list.firstVisibleItemScrollOffset / range).roundToInt().coerceIn(0, 10_000)
+            savePosition(first, offset)
+        }
     }
 
     // The reader goes immersive once the controls are hidden; any dialog brings the bars back.
@@ -394,8 +400,8 @@ fun ReaderScreen(
     Box(Modifier.fillMaxSize().background(paper)) {
         val current = book
         if (current == null) {
-            if (books.isNotEmpty()) {
-                ReaderErrorDialog("This book is no longer in your library.", onRetry = {}, onLibrary = onBack)
+            if (books != null) {
+                ReaderErrorDialog("This book is no longer in your library.", onRetry = store::refresh, onLibrary = onBack)
             }
             return@Box
         }
@@ -575,8 +581,10 @@ fun ReaderScreen(
         }
         pendingNote?.let { range ->
             val quote = body?.plain?.substring(range.first.coerceAtLeast(0), (range.last + 1).coerceAtMost(body?.plain?.length ?: 0)).orEmpty()
-            NoteDialog(
+            NoteEditorSheet(
+                title = "Add note",
                 quote = quote,
+                note = "",
                 onSave = { note ->
                     val index = section
                     pendingNote = null

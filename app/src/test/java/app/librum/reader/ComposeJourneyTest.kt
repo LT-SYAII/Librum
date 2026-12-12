@@ -6,9 +6,11 @@ import android.net.Uri
 import android.os.Looper
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -18,6 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.printToString
 import androidx.lifecycle.Lifecycle
 import app.librum.reader.ui.reader.bookProgress
 import kotlinx.coroutines.runBlocking
@@ -40,7 +43,11 @@ class ComposeJourneyTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
     private fun text(label: String, substring: Boolean = false) = ui.onNodeWithText(label, substring = substring).also {
-        ui.waitUntil(30_000) { ui.onAllNodesWithText(label, substring = substring).fetchSemanticsNodes().isNotEmpty() }
+        try {
+            ui.waitUntil(30_000) { ui.onAllNodesWithText(label, substring = substring).fetchSemanticsNodes().isNotEmpty() }
+        } catch (timeout: ComposeTimeoutException) {
+            throw AssertionError("Missing '$label':\n${ui.onAllNodes(isRoot()).printToString(maxDepth = 8)}", timeout)
+        }
     }
 
     @Test
@@ -70,11 +77,11 @@ class ComposeJourneyTest {
 
     @Test
     fun savesSelectedWordsAndOpensTheirNote() {
-        text("Read").performClick()
+        text("Read").assertIsDisplayed().performClick()
         text("Every morning at six", substring = true).performTouchInput { longClick(Offset(12f, 10f)) }
         text("Note").performClick()
         ui.onNode(hasSetTextAction()).performTextInput("The opening word")
-        text("Save").performClick()
+        text("Save note").performScrollTo().performClick()
         val db = Library.get(ui.activity)
         ui.waitUntil(30_000) { db.marks("tide", 0).any { it.note == "The opening word" } }
         val mark = db.marks("tide", 0).single()
@@ -154,7 +161,7 @@ class ComposeJourneyTest {
             })
             registerInputStreamSupplier(uri) { "# Platform one\nA clock with no hands.".byteInputStream() }
         }
-        text("Import").performClick()
+        ui.onNodeWithContentDescription("Import books").performClick()
         val request = shadowOf(screen).nextStartedActivityForResult
         assertEquals(Intent.ACTION_OPEN_DOCUMENT, request.intent.action)
         ui.activityRule.scenario.onActivity {

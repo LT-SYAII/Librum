@@ -86,7 +86,7 @@ fun StatsScreen(store: LibraryStore, onLibrary: () -> Unit, onOpen: (String) -> 
     val streak = remember(daily, today) { readingStreak(daily, today) }
     val rows = remember(byBook, books) {
         byBook.entries
-            .mapNotNull { entry -> books.firstOrNull { it.id == entry.key }?.let { it to entry.value } }
+            .mapNotNull { entry -> books?.firstOrNull { it.id == entry.key }?.let { it to entry.value } }
             .sortedByDescending { it.second }
     }
 

@@ -54,6 +54,7 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -114,7 +115,8 @@ fun LibraryScreen(
     onTravel: (key: String, book: String, section: Int, anchor: Int) -> Unit,
     visibility: AnimatedVisibilityScope?,
 ) {
-    val books by store.books.collectAsStateWithLifecycle()
+    val loadedBooks = store.books.collectAsStateWithLifecycle().value
+    val books = loadedBooks.orEmpty()
     val shelves by store.shelves.collectAsStateWithLifecycle()
     val marks by store.marks.collectAsStateWithLifecycle()
     val importing by store.importProgress.collectAsStateWithLifecycle()
@@ -252,14 +254,15 @@ fun LibraryScreen(
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = onImport,
-                icon = { Icon(LibrumIcons.Import, contentDescription = null) },
+                icon = { Icon(LibrumIcons.Import, contentDescription = "Import books") },
                 text = { Text("Import") },
             )
         },
     ) { padding ->
         val open: (Book) -> Unit = { detail = it }
-
-        if (listView) {
+        if (loadedBooks == null) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        } else if (listView) {
             LazyColumn(
                 Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 104.dp),

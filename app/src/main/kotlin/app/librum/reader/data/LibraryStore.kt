@@ -33,8 +33,9 @@ class LibraryStore(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val io = Dispatchers.IO.limitedParallelism(1)
 
-    private val _books = MutableStateFlow<List<Book>>(emptyList())
-    val books: StateFlow<List<Book>> = _books.asStateFlow()
+    /** Null until the first database read; an empty list means a loaded, empty library. */
+    private val _books = MutableStateFlow<List<Book>?>(null)
+    val books: StateFlow<List<Book>?> = _books.asStateFlow()
 
     private val _shelves = MutableStateFlow<List<String>>(emptyList())
     val shelves: StateFlow<List<String>> = _shelves.asStateFlow()
@@ -64,9 +65,9 @@ class LibraryStore(context: Context) {
     }
 
     private fun reload() {
-        _books.value = db.books()
         _shelves.value = db.shelves()
         _marks.value = db.marks(null, null)
+        _books.value = db.books()
     }
 
     /** Runs [change] on the write sequence, then republishes the library. */
@@ -132,11 +133,12 @@ class LibraryStore(context: Context) {
     /** [anchor] is a character offset in text books and a 0–10000 scroll position in PDFs. */
     fun savePosition(book: Book, section: Int, anchor: Int, percent: Int) {
         scope.launch(io) {
-            val previous = _books.value.firstOrNull { it.id == book.id } ?: return@launch
+            val books = _books.value ?: return@launch
+            val previous = books.firstOrNull { it.id == book.id } ?: return@launch
             if (previous.section == section && previous.anchor == anchor && previous.percent == percent) return@launch
             db.position(book.id, section, anchor, percent)
             val updated = db.book(book.id) ?: return@launch
-            _books.value = _books.value.map { if (it.id == book.id) updated else it }
+            _books.value = books.map { if (it.id == book.id) updated else it }
         }
     }
 

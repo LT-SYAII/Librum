@@ -51,13 +51,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.librum.reader.Book
 import app.librum.reader.Library
 import app.librum.reader.data.Face
@@ -316,45 +313,6 @@ fun PlacesSheet(
             }
         }
     }
-}
-
-@Composable
-fun NoteDialog(quote: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
-    var note by rememberSaveable { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Add note") },
-        text = {
-            Column {
-                if (quote.isNotBlank()) {
-                    Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer) {
-                        BasicText(
-                            text = quote,
-                            style = TextStyle(
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                fontSize = 15.sp,
-                                lineHeight = 21.sp,
-                                fontFamily = FontFamily.Serif,
-                            ),
-                            modifier = Modifier.padding(12.dp),
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it.take(4000) },
-                    label = { Text("Your note") },
-                    minLines = 3,
-                    maxLines = 6,
-                    modifier = Modifier.fillMaxWidth().padding(top = if (quote.isBlank()) 0.dp else 16.dp),
-                )
-            }
-        },
-        confirmButton = { TextButton(onClick = { onSave(note.trim()) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
 }
 
 @Composable
