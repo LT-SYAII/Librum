@@ -482,10 +482,11 @@ fun TranslateSheet(sourceText: String, onDismiss: () -> Unit) {
     var result by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var working by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(engine, from, to, sourceText) {
+    LaunchedEffect(engine, from, to, sourceText, attempt) {
         working = true
         result = null
         error = null
@@ -536,11 +537,14 @@ fun TranslateSheet(sourceText: String, onDismiss: () -> Unit) {
                     Spacer(Modifier.width(12.dp))
                     Text("Translating…", style = MaterialTheme.typography.bodyMedium)
                 }
-                error != null -> Text(
-                    error!!,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
+                error != null -> Column {
+                    Text(
+                        error!!,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    TextButton(onClick = { attempt++ }) { Text("Try again") }
+                }
                 result != null -> {
                     Surface(
                         shape = MaterialTheme.shapes.medium,

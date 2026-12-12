@@ -1,6 +1,6 @@
 # Librum
 
-Librum is a novel reader for Android 8.0 and later that works offline; only the optional page translation uses the network. Tap **Read** to open the first of three original short stories, or **Import** to pick your own books. You can install the [0.4.0 test APK](https://github.com/LT-SYAII/Librum/releases/tag/v0.4.0) over the signed 0.1.0 release to keep your library.
+Librum is a novel reader for Android 8.0 and later that works offline; only the optional page translation uses the network. Tap **Read** to open the first of three original short stories, or **Import** to pick your own books. You can install the [0.4.1 test APK](https://github.com/LT-SYAII/Librum/releases/tag/v0.4.1) over the signed 0.1.0 release to keep your library.
 
 ## Reading
 
