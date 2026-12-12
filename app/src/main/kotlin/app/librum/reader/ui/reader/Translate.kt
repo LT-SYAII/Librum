@@ -40,16 +40,49 @@ private const val RequestLimit = 1200
  * JSON endpoint used by Chrome. Both are unofficial and can be blocked; callers should offer ML Kit.
  */
 suspend fun googleTranslate(text: String, source: String, target: String): String = withContext(Dispatchers.IO) {
-    pieces(text, RequestLimit).map { piece ->
-        val page = runCatching { translatePage(piece, source, target) }
-        if (page.isSuccess) return@map page.getOrThrow()
-        val first = page.exceptionOrNull()
-        runCatching { translateJson(piece, source, target) }.getOrElse { second ->
-            throw IOException(
-                "Google Translate refused the request (${first?.message ?: "no details"}; ${second.message ?: second.javaClass.simpleName}). Try ML Kit.",
-            )
+    pieces(text, RequestLimit).map { piece -> googlePiece(piece, source, target) }.joinToString(" ")
+}
+
+/** Tries each Google endpoint in turn; the Chrome dictionary endpoint is the most reliable. */
+private fun googlePiece(text: String, source: String, target: String): String {
+    val failures = ArrayList<String>()
+    for (engine in listOf(::translateClients5, ::translatePage, ::translateJson)) {
+        val result = runCatching { engine(text, source, target) }
+        if (result.isSuccess) return result.getOrThrow()
+        failures += result.exceptionOrNull()?.message ?: result.exceptionOrNull()?.javaClass?.simpleName ?: "failed"
+    }
+    throw IOException("Google Translate refused the request (${failures.joinToString("; ")}). Try ML Kit.")
+}
+
+private fun translateClients5(text: String, source: String, target: String): String {
+    val query = URLEncoder.encode(text, "UTF-8")
+    val url = URI("https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=$source&tl=$target&q=$query").toURL()
+    val connection = url.openConnection() as HttpURLConnection
+    connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Mobile Safari/537.36")
+    connection.connectTimeout = 15_000
+    connection.readTimeout = 20_000
+    try {
+        val status = connection.responseCode
+        if (status !in 200..299) throw IOException("HTTP $status")
+        val body = connection.inputStream.bufferedReader().use { it.readText() }
+        return translationFromClients5(body)
+    } finally {
+        connection.disconnect()
+    }
+}
+
+/** Reads the flat (or segment-array) response of the Chrome dictionary endpoint. */
+internal fun translationFromClients5(body: String): String {
+    val array = JSONArray(body)
+    val translated = buildString {
+        for (index in 0 until array.length()) {
+            when (val item = array.opt(index)) {
+                is String -> append(item)
+                is JSONArray -> append(item.optString(0))
+            }
         }
-    }.joinToString(" ")
+    }
+    return translated.trim().ifEmpty { throw IOException("no translation in the response") }
 }
 
 private fun translatePage(text: String, source: String, target: String): String {

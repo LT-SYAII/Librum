@@ -1,6 +1,7 @@
 package app.librum.reader
 
 import app.librum.reader.ui.reader.pieces
+import app.librum.reader.ui.reader.translationFromClients5
 import app.librum.reader.ui.reader.translationFromJson
 import app.librum.reader.ui.reader.translationFromPage
 import org.junit.Assert.assertEquals
@@ -37,6 +38,12 @@ class TranslateTest {
     fun joinsTheSegmentsOfTheJsonResponse() {
         val json = """[[["Air pasang datang ","The tide came "],["dengan tenang.","in quietly."]],null,"en"]"""
         assertEquals("Air pasang datang dengan tenang.", translationFromJson(json))
+    }
+
+    @Test
+    fun readsTheChromeDictionaryResponse() {
+        assertEquals("Air pasang datang dengan tenang.", translationFromClients5("""["Air pasang datang dengan tenang."]"""))
+        assertEquals("Dua kalimat.", translationFromClients5("""[["Dua ",0],["kalimat.",0]]"""))
     }
 
     @Test(expected = java.io.IOException::class)
