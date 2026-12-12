@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import app.librum.reader.Book
 import app.librum.reader.BookFiles
+import app.librum.reader.ContinueWidget
 import app.librum.reader.Edition
 import app.librum.reader.Library
 import kotlinx.coroutines.CoroutineScope
@@ -68,6 +69,7 @@ class LibraryStore(context: Context) {
         _shelves.value = db.shelves()
         _marks.value = db.marks(null, null)
         _books.value = db.books()
+        ContinueWidget.refresh(app)
     }
 
     /** Runs [change] on the write sequence, then republishes the library. */
@@ -121,7 +123,7 @@ class LibraryStore(context: Context) {
     fun opened(book: String) = change { it.opened(book) }
 
     fun saveMark(mark: Library.Mark) =
-        change { it.mark(mark.book, mark.section, mark.start, mark.end, mark.quote, mark.note) }
+        change { it.mark(mark.book, mark.section, mark.start, mark.end, mark.quote, mark.note, mark.color) }
 
     fun deleteMark(mark: Library.Mark) {
         change { it.removeMark(mark.id) }
@@ -129,6 +131,33 @@ class LibraryStore(context: Context) {
     }
 
     fun setNote(mark: Library.Mark, note: String) = change { it.editMark(mark.id, note) }
+
+    fun editDetails(book: String, title: String, author: String) = change { it.details(book, title, author) }
+
+    fun setCover(book: String, cover: String) = change { it.cover(book, cover) }
+
+    /** Writes the whole library into [target] as a zip the user chose. */
+    fun backup(target: Uri, then: (Boolean) -> Unit = {}) {
+        scope.launch(io) {
+            val ok = runCatching {
+                app.contentResolver.openOutputStream(target)?.use { db.backup(it) } ?: error("The destination could not be opened")
+            }.isSuccess
+            _notices.send(Notice(if (ok) "Library backed up" else "The library could not be backed up"))
+            withContext(Dispatchers.Main) { then(ok) }
+        }
+    }
+
+    /** Replaces the library with the zip at [source]. The caller confirms before this runs. */
+    fun restore(source: Uri, then: (Boolean) -> Unit = {}) {
+        scope.launch(io) {
+            val ok = runCatching {
+                app.contentResolver.openInputStream(source)?.use { db.restore(it) } ?: error("The backup could not be opened")
+            }.isSuccess
+            if (ok) reload()
+            _notices.send(Notice(if (ok) "Library restored" else "The library could not be restored"))
+            withContext(Dispatchers.Main) { then(ok) }
+        }
+    }
 
     /** [anchor] is a character offset in text books and a 0–10000 scroll position in PDFs. */
     fun savePosition(book: Book, section: Int, anchor: Int, percent: Int) {

@@ -41,8 +41,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,12 +60,14 @@ import androidx.compose.ui.unit.dp
 import app.librum.reader.Book
 import app.librum.reader.Library
 import app.librum.reader.data.Face
+import app.librum.reader.data.Margin
 import app.librum.reader.data.Palette
 import app.librum.reader.data.ReaderColors
 import app.librum.reader.data.ReaderSettings
 import app.librum.reader.data.Spacing
 import app.librum.reader.data.readerColors
 import app.librum.reader.ui.LibrumIcons
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 private const val Sample = "Every morning at six, Ina lowered a white enamel mug down the side of the quay. " +
@@ -76,6 +80,7 @@ fun ReaderSettingsSheet(
     pdf: Boolean,
     colors: ReaderColors,
     onChange: (ReaderSettings) -> Unit,
+    onPickFont: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val paper by animateColorAsState(colors.background, tween(320), label = "paper")
@@ -109,7 +114,17 @@ fun ReaderSettingsSheet(
             } else {
                 Choice("Reading flow", listOf("Scroll", "Pages"), settings.flow) { onChange(settings.copy(flow = it)) }
                 Choice("Typeface", Face.ALL.map(Face::label), settings.face) { onChange(settings.copy(face = Face.ALL[it])) }
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (settings.customFont.isEmpty()) "Use your own font file" else "Using ${settings.customFont.substringAfterLast('/')}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    )
+                    TextButton(onClick = onPickFont) { Text("Choose font") }
+                }
                 Choice("Line spacing", Spacing.ALL.map(Spacing::label), settings.spacing) { onChange(settings.copy(spacing = Spacing.ALL[it])) }
+                Choice("Margins", Margin.ALL.map(Margin::label), settings.margin) { onChange(settings.copy(margin = Margin.ALL[it])) }
                 Text(
                     "Text size",
                     style = MaterialTheme.typography.labelMedium,
@@ -131,6 +146,54 @@ fun ReaderSettingsSheet(
                         modifier = Modifier.width(32.dp),
                     )
                 }
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = settings.justify,
+                        onClick = { onChange(settings.copy(justify = !settings.justify)) },
+                        label = { Text("Justify") },
+                    )
+                    FilterChip(
+                        selected = settings.hyphenate,
+                        onClick = { onChange(settings.copy(hyphenate = !settings.hyphenate)) },
+                        label = { Text("Hyphenate") },
+                    )
+                }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = settings.spread,
+                    onClick = { onChange(settings.copy(spread = !settings.spread)) },
+                    label = { Text("Two pages side by side") },
+                )
+            }
+            Text(
+                "Brightness",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 20.dp),
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Slider(
+                    value = if (settings.brightness < 0f) 0.5f else settings.brightness,
+                    onValueChange = { onChange(settings.copy(brightness = it.coerceIn(0.05f, 1f))) },
+                    valueRange = 0.05f..1f,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { onChange(settings.copy(brightness = -1f)) }, enabled = settings.brightness >= 0f) {
+                    Text("System")
+                }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = settings.keepAwake,
+                    onClick = { onChange(settings.copy(keepAwake = !settings.keepAwake)) },
+                    label = { Text("Keep screen on") },
+                )
+                FilterChip(
+                    selected = settings.volumeTurn,
+                    onClick = { onChange(settings.copy(volumeTurn = !settings.volumeTurn)) },
+                    label = { Text("Volume keys turn pages") },
+                )
             }
             Text(
                 "Page color",
@@ -307,6 +370,92 @@ fun PlacesSheet(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One occurrence of a search term, with enough surrounding words to recognize it. */
+data class SearchHit(val section: Int, val title: String, val start: Int, val snippet: String)
+
+/** Finds a word or phrase in every chapter of a text book and jumps to a match. */
+@Composable
+fun SearchSheet(
+    book: Book,
+    onSearch: suspend (String) -> List<SearchHit>,
+    onPick: (SearchHit) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var query by rememberSaveable(book.id) { mutableStateOf("") }
+    var results by remember(book.id) { mutableStateOf<List<SearchHit>?>(null) }
+    var searching by remember(book.id) { mutableStateOf(false) }
+
+    LaunchedEffect(query) {
+        val needle = query.trim()
+        if (needle.length < 2) {
+            results = null
+            searching = false
+            return@LaunchedEffect
+        }
+        searching = true
+        delay(250)
+        val found = onSearch(needle)
+        if (query.trim() == needle) {
+            results = found
+            searching = false
+        }
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth()) {
+            Text("Search in “${book.title}”", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(horizontal = 24.dp))
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it.take(80) },
+                singleLine = true,
+                label = { Text("Word or phrase") },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+            )
+            when {
+                searching -> Text(
+                    "Searching…",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(24.dp),
+                )
+                results == null -> Text(
+                    "Type at least two letters to search every chapter.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(24.dp),
+                )
+                results!!.isEmpty() -> Text(
+                    "No matches for “${query.trim()}”.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(24.dp),
+                )
+                else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp).padding(bottom = 24.dp)) {
+                    items(results!!.size) { index ->
+                        val hit = results!![index]
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onPick(hit) }.padding(horizontal = 24.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(LibrumIcons.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(hit.snippet, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    "${hit.section + 1}. ${hit.title}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 3.dp),
+                                )
+                            }
                         }
                     }
                 }

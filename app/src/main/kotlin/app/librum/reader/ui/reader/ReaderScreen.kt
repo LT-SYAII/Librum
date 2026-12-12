@@ -3,10 +3,13 @@
 package app.librum.reader.ui.reader
 
 import android.app.Activity
+import android.content.Context
 import android.content.ContextWrapper
 import android.os.SystemClock
 import android.view.View
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.animateColorAsState
@@ -21,6 +24,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -71,9 +75,17 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalFontFamilyResolver
@@ -94,6 +106,7 @@ import app.librum.reader.Book
 import app.librum.reader.Library
 import app.librum.reader.data.Flow
 import app.librum.reader.data.LibraryStore
+import app.librum.reader.data.Margin
 import app.librum.reader.data.ReaderPreferences
 import app.librum.reader.data.readerColors
 import app.librum.reader.ui.library.Jacket
@@ -104,12 +117,15 @@ import app.librum.reader.ui.sharedJacket
 import app.librum.reader.ui.theme.LocalBrandColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -143,6 +159,28 @@ fun ReaderScreen(
     val resolver = LocalFontFamilyResolver.current
     val layoutDirection = LocalLayoutDirection.current
     val brand = LocalBrandColors.current
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    val focus = remember { FocusRequester() }
+    val byBook by store.byBook.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { store.refreshStats() }
+    val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val file = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        val saved = File(context.filesDir, "fonts/reader-font")
+                        saved.parentFile?.mkdirs()
+                        saved.outputStream().use(input::copyTo)
+                        saved
+                    }
+                }.getOrNull()
+            }
+            if (file != null) preferences.update { it.copy(customFont = file.absolutePath) }
+        }
+    }
+    val readAloud = remember(context.applicationContext) { ReadAloud(context) }
+    DisposableEffect(readAloud) { onDispose { readAloud.shutdown() } }
 
     val book = books?.firstOrNull { it.id == bookId }
     val pdf = book?.pdf() == true
@@ -150,6 +188,7 @@ fun ReaderScreen(
 
     var section by rememberSaveable { mutableIntStateOf(startSection) }
     var anchor by rememberSaveable { mutableIntStateOf(startAnchor) }
+    LaunchedEffect(section) { readAloud.stop() }
     var chrome by rememberSaveable { mutableStateOf(true) }
     var sheet by rememberSaveable { mutableStateOf("") }
     var finish by rememberSaveable { mutableStateOf(false) }
@@ -218,8 +257,11 @@ fun ReaderScreen(
     }
 
     val style = readerTextStyle(settings, colors)
-    val highlights = remember(allMarks, section) {
-        allMarks.filter { it.book == bookId && it.section == section && !it.bookmark() }.map { it.start until it.end }
+    val speaking = readAloud.speaking
+    val highlights = remember(allMarks, section, speaking) {
+        allMarks.filter { it.book == bookId && it.section == section && !it.bookmark() }
+            .map { Passage(it.start until it.end, HighlightInks[it.color.coerceIn(0, HighlightInks.lastIndex)]) } +
+            listOfNotNull(speaking?.let { Passage(it, Color(0xFFB3C7E6)) })
     }
     val chapter = body.takeIf { loadedSection == section && areaWidth > 0 && areaHeight > 0 }
     val scrollText = remember(chapter, highlights, areaWidth, areaHeight, density, colors) {
@@ -227,9 +269,13 @@ fun ReaderScreen(
     }
     var scrollLayout by remember(scrollText, style, paged) { mutableStateOf<TextLayoutResult?>(null) }
     var pages by remember(scrollText, style, paged, layoutDirection) { mutableStateOf<List<IntRange>>(emptyList()) }
-    val pager = rememberPagerState { pages.size }
-    LaunchedEffect(scrollText, style, paged, layoutDirection) {
-        if (paged && scrollText != null) pages = paginate(scrollText, style, areaWidth, areaHeight, resolver, density, layoutDirection)
+    // A spread lays two half-width pages side by side. It only makes sense on a wide window.
+    val twoUp = paged && settings.spread && areaWidth >= with(density) { 560.dp.roundToPx() }
+    val pageWidth = if (twoUp) ((areaWidth - 16).coerceAtLeast(1)) / 2 else areaWidth
+    val leaves = remember(pages, twoUp) { if (twoUp) pages.chunked(2) else pages.map { listOf(it) } }
+    val pager = rememberPagerState { leaves.size }
+    LaunchedEffect(scrollText, style, paged, layoutDirection, twoUp, pageWidth, areaHeight) {
+        if (paged && scrollText != null) pages = paginate(scrollText, style, pageWidth, areaHeight, resolver, density, layoutDirection)
     }
 
     fun savePosition(index: Int, offset: Int) {
@@ -259,11 +305,35 @@ fun ReaderScreen(
         val range = selection.range ?: return
         val start = (base + range.first).coerceIn(0, text.length)
         val end = (base + range.last + 1).coerceIn(0, text.length)
-        when (action) {
-            "highlight" -> store.change { it.mark(current.id, index, start, end, text.substring(start, end), null) }
+        val command = action.substringBefore(':')
+        val color = action.substringAfter(':', "0").toIntOrNull()?.coerceIn(0, HighlightInks.lastIndex) ?: 0
+        when (command) {
+            "highlight" -> store.change { it.mark(current.id, index, start, end, text.substring(start, end), null, color) }
             "note" -> pendingNote = start until end
         }
         selection.clear()
+    }
+
+    suspend fun searchBook(current: Book, query: String): List<SearchHit> {
+        if (query.length < 2) return emptyList()
+        val hits = ArrayList<SearchHit>()
+        for (index in 0 until current.count) {
+            val content = runCatching { store.chapter(current.id, index) }.getOrNull() ?: continue
+            var from = 0
+            while (hits.size < 80) {
+                val at = content.text.indexOf(query, from, ignoreCase = true)
+                if (at < 0) break
+                val end = at + query.length
+                val snippet = content.text
+                    .substring((at - 40).coerceAtLeast(0), (end + 60).coerceAtMost(content.text.length))
+                    .replace('\n', ' ')
+                    .trim()
+                hits += SearchHit(index, content.title, at, snippet)
+                from = end.coerceAtLeast(at + 1)
+            }
+            if (hits.size >= 80) break
+        }
+        return hits
     }
 
     fun turn(direction: Int) {
@@ -283,7 +353,7 @@ fun ReaderScreen(
                 paged -> {
                     val target = pager.settledPage + direction
                     when {
-                        target in pages.indices -> pager.animateScrollToPage(target)
+                        target in leaves.indices -> pager.animateScrollToPage(target)
                         direction > 0 && section < last -> jump(section + 1, 0)
                         direction > 0 -> finish = true
                         section > 0 -> jump(section - 1, Int.MAX_VALUE)
@@ -318,9 +388,9 @@ fun ReaderScreen(
         val marks = allMarks.filter { it.book == bookId && it.bookmark() }
         return when {
             pdf -> marks.firstOrNull { it.section == section && it.start == anchor }
-            paged -> pages.getOrNull(pager.settledPage)?.let { page ->
-                val next = pages.getOrNull(pager.settledPage + 1)?.first ?: Int.MAX_VALUE
-                marks.firstOrNull { it.section == section && it.start in page.first until next }
+            paged -> leaves.getOrNull(pager.settledPage)?.let { leaf ->
+                val next = leaves.getOrNull(pager.settledPage + 1)?.firstOrNull()?.first ?: Int.MAX_VALUE
+                marks.firstOrNull { it.section == section && it.start in leaf.first().first until next }
             }
             else -> marks.firstOrNull { it.section == section && it.start == anchor }
         }
@@ -337,7 +407,7 @@ fun ReaderScreen(
         val text = chapter?.plain.orEmpty()
         val at = when {
             pdf -> anchor.coerceIn(0, 10_000)
-            paged -> pages.getOrNull(pager.settledPage)?.first ?: return
+            paged -> leaves.getOrNull(pager.settledPage)?.firstOrNull()?.first ?: return
             else -> anchor.coerceIn(0, text.length)
         }
         val quote = if (pdf || text.isEmpty()) "" else text.substring(at, min(at + 100, text.length)).lineSequence().firstOrNull()?.trim().orEmpty()
@@ -346,15 +416,15 @@ fun ReaderScreen(
     }
 
     // Restore first, then observe movement. An initially idle viewport must not erase a saved place.
-    LaunchedEffect(pages, section, jumpRequest) {
-        if (!paged || pages.isEmpty() || chapter == null) return@LaunchedEffect
-        val index = pages.indexOfLast { it.first <= anchor }.coerceAtLeast(0)
+    LaunchedEffect(leaves, section, jumpRequest) {
+        if (!paged || leaves.isEmpty() || chapter == null) return@LaunchedEffect
+        val index = leaves.indexOfLast { it.first().first <= anchor }.coerceAtLeast(0)
         pager.scrollToPage(index)
         // Repagination can move the start of the page even though the reader hasn't turned it.
-        val restored = if (anchor == Int.MAX_VALUE) pages[index].first else anchor.coerceIn(0, chapter.plain.length)
+        val restored = if (anchor == Int.MAX_VALUE) leaves[index].first().first else anchor.coerceIn(0, chapter.plain.length)
         savePosition(section, restored)
         snapshotFlow { pager.settledPage }.drop(1).collect { page ->
-            pages.getOrNull(page)?.let { savePosition(section, it.first) }
+            leaves.getOrNull(page)?.firstOrNull()?.let { savePosition(section, it.first) }
         }
     }
     LaunchedEffect(scrollLayout, section, jumpRequest, paged) {
@@ -369,21 +439,38 @@ fun ReaderScreen(
             savePosition(section, layout.getLineStart(line))
         }
     }
-    LaunchedEffect(pdf, book?.id, section >= 0, areaWidth, areaHeight, settings.zoom, jumpRequest, attempt) {
+    LaunchedEffect(pdf, book?.id, section >= 0, areaWidth, areaHeight, settings.zoom, settings.spread, jumpRequest, attempt) {
         if (!pdf || section < 0 || areaWidth == 0 || areaHeight == 0) return@LaunchedEffect
-        val target = section.coerceIn(0, book.count - 1)
+        val current = book ?: return@LaunchedEffect
+        val columns = if (settings.spread && areaWidth >= with(density) { 560.dp.roundToPx() }) 2 else 1
+        val target = section.coerceIn(0, current.count - 1)
+        val row = target / columns
         val restored = anchor.coerceIn(0, 10_000)
-        list.scrollToItem(target)
-        val height = snapshotFlow { pdfHeights[target] }.filterNotNull().first()
-        list.scrollToItem(target, ((height - areaHeight).coerceAtLeast(0) * (restored / 10_000f)).roundToInt())
+        fun rowHeight(at: Int): Int = (0 until columns).mapNotNull { pdfHeights[at * columns + it] }.maxOrNull() ?: 0
+        list.scrollToItem(row)
+        val height = snapshotFlow { rowHeight(row) }.filter { it > 0 }.first()
+        list.scrollToItem(row, ((height - areaHeight).coerceAtLeast(0) * (restored / 10_000f)).roundToInt())
         savePosition(target, restored)
         snapshotFlow { list.isScrollInProgress }.drop(1).collectLatest { moving ->
             if (moving) return@collectLatest
-            val first = list.firstVisibleItemIndex
-            val pageHeight = snapshotFlow { pdfHeights[first] }.filterNotNull().first()
+            val firstRow = list.firstVisibleItemIndex
+            val page = (firstRow * columns).coerceIn(0, current.count - 1)
+            val pageHeight = snapshotFlow { rowHeight(firstRow) }.filter { it > 0 }.first()
             val range = (pageHeight - areaHeight).coerceAtLeast(1)
             val offset = (10_000f * list.firstVisibleItemScrollOffset / range).roundToInt().coerceIn(0, 10_000)
-            savePosition(first, offset)
+            savePosition(page, offset)
+        }
+    }
+
+    // Keep the spoken sentence on screen while reading aloud.
+    LaunchedEffect(speaking, paged, twoUp) {
+        val range = speaking ?: return@LaunchedEffect
+        if (paged) {
+            val at = pages.indexOfLast { it.first <= range.first }.coerceAtLeast(0)
+            pager.animateScrollToPage(if (twoUp) at / 2 else at)
+        } else if (!pdf) {
+            val layout = scrollLayout ?: return@LaunchedEffect
+            scroll.animateScrollTo(layout.getLineTop(layout.getLineForOffset(range.first)).roundToInt())
         }
     }
 
@@ -392,12 +479,50 @@ fun ReaderScreen(
     val overlay = sheet.isNotEmpty() || finish || pendingNote != null || error != null
     DisposableEffect(view) { onDispose { setSystemBars(view, shown = true, darkIcons = !systemDark) } }
     LaunchedEffect(view, chrome, overlay, colors.dark) { setSystemBars(view, chrome || overlay, darkIcons = !colors.dark) }
+    DisposableEffect(view, settings.keepAwake) {
+        view.keepScreenOn = settings.keepAwake
+        onDispose { view.keepScreenOn = false }
+    }
+    DisposableEffect(activity) {
+        val original = activity?.window?.attributes?.screenBrightness ?: -1f
+        onDispose {
+            activity?.window?.let { window -> window.attributes = window.attributes.apply { screenBrightness = original } }
+        }
+    }
+    LaunchedEffect(activity, settings.brightness) {
+        val window = activity?.window ?: return@LaunchedEffect
+        window.attributes = window.attributes.apply { screenBrightness = settings.brightness }
+    }
+    LaunchedEffect(sheet, overlay) { if (sheet.isEmpty() && !overlay) runCatching { focus.requestFocus() } }
 
     BackHandler(enabled = sheet.isNotEmpty() || selection.active) {
         if (sheet.isNotEmpty()) sheet = "" else selection.clear()
     }
 
-    Box(Modifier.fillMaxSize().background(paper)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(paper)
+            .focusRequester(focus)
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                if (settings.volumeTurn && sheet.isEmpty() && !overlay && event.type == KeyEventType.KeyDown) {
+                    when (event.key) {
+                        Key.VolumeDown -> {
+                            turn(1)
+                            true
+                        }
+                        Key.VolumeUp -> {
+                            turn(-1)
+                            true
+                        }
+                        else -> false
+                    }
+                } else {
+                    false
+                }
+            },
+    ) {
         val current = book
         if (current == null) {
             if (books != null) {
@@ -419,7 +544,12 @@ fun ReaderScreen(
                     .width(column)
                     .fillMaxHeight()
                     .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(start = 20.dp, end = 20.dp, top = if (chrome) 64.dp else 12.dp, bottom = if (chrome) 80.dp else 12.dp)
+                    .padding(
+                        start = Margin.dp(settings.margin).dp,
+                        end = Margin.dp(settings.margin).dp,
+                        top = if (chrome) 64.dp else 12.dp,
+                        bottom = if (chrome) 80.dp else 12.dp,
+                    )
                     .onSizeChanged {
                         areaWidth = it.width
                         areaHeight = it.height
@@ -432,6 +562,7 @@ fun ReaderScreen(
                         book = current,
                         directory = store.directory(current.id),
                         zoom = settings.zoom,
+                        spread = settings.spread && areaWidth >= with(density) { 560.dp.roundToPx() },
                         pageWidth = areaWidth,
                         viewportHeight = areaHeight,
                         state = list,
@@ -446,21 +577,25 @@ fun ReaderScreen(
                         userScrollEnabled = !selection.active,
                         key = { it },
                     ) { page ->
-                        val range = pages.getOrNull(page)
-                        if (range != null) {
-                            val pageText = remember(loaded, range, highlights, areaWidth, areaHeight, density, colors) {
-                                readingText(loaded, range, highlights, density, areaWidth, areaHeight.toFloat(), colors)
+                        val leaf = leaves.getOrNull(page) ?: return@HorizontalPager
+                        Row(Modifier.fillMaxSize()) {
+                            leaf.forEach { range ->
+                                val pageText = remember(loaded, range, highlights, pageWidth, areaHeight, density, colors) {
+                                    readingText(loaded, range, highlights, density, pageWidth, areaHeight.toFloat(), colors)
+                                }
+                                Box(Modifier.weight(1f)) {
+                                    SelectableText(
+                                        text = pageText,
+                                        style = style,
+                                        selection = if (leaf.size == 1 && page == pager.currentPage) selection else remember(range) { SelectionState() },
+                                        accent = accent,
+                                        ink = ink,
+                                        paper = paper,
+                                        onTap = { x, width -> tap(x, width) },
+                                        onAction = { act(it, range.first) },
+                                    )
+                                }
                             }
-                            SelectableText(
-                                text = pageText,
-                                style = style,
-                                selection = if (page == pager.currentPage) selection else remember { SelectionState() },
-                                accent = accent,
-                                ink = ink,
-                                paper = paper,
-                                onTap = { x, width -> tap(x, width) },
-                                onAction = { act(it, range.first) },
-                            )
                         }
                     }
                     text != null && loaded != null -> Box(Modifier.fillMaxSize().verticalScroll(scroll)) {
@@ -500,6 +635,7 @@ fun ReaderScreen(
                 visibility = visibility,
                 onBack = onBack,
                 onBookmark = { toggleBookmark() },
+                onSearch = if (pdf) null else ({ sheet = "search" }),
                 onContents = { sheet = "contents" },
                 onSettings = { sheet = "settings" },
             )
@@ -516,19 +652,25 @@ fun ReaderScreen(
             }
             ReaderBottomBar(
                 progress = scrub ?: progress,
-                label = preview ?: when {
+                label = (preview ?: when {
                     pdf -> "Page ${index + 1} of $count"
-                    paged && pages.isEmpty() -> "Laying out pages…"
-                    paged -> "Page ${pager.settledPage + 1} of ${pages.size}, chapter ${index + 1} of $count"
+                    paged && leaves.isEmpty() -> "Laying out pages…"
+                    paged -> {
+                        val leaf = leaves.getOrNull(pager.settledPage)
+                        val first = leaf?.firstOrNull()?.let { pages.indexOf(it) + 1 } ?: 1
+                        val last = leaf?.lastOrNull()?.let { pages.indexOf(it) + 1 } ?: first
+                        (if (last > first) "Pages $first–$last" else "Page $first") +
+                            " of ${pages.size}, chapter ${index + 1} of $count"
+                    }
                     else -> current.location(index)
-                },
+                }) + (minutesLeft(current, byBook[current.id] ?: 0L)?.let { " · ~$it min left" } ?: ""),
                 percent = (progress * 100).toInt().coerceAtMost(99),
                 canPrevious = when {
                     pdf -> index > 0
                     paged -> pager.settledPage > 0 || section > 0
                     else -> scroll.value > 2 || section > 0
                 },
-                canNext = if (pdf) section >= 0 else if (paged) pages.isNotEmpty() else scrollLayout != null,
+                canNext = if (pdf) section >= 0 else if (paged) leaves.isNotEmpty() else scrollLayout != null,
                 paper = paper,
                 ink = ink,
                 quiet = colors.quiet,
@@ -544,6 +686,8 @@ fun ReaderScreen(
                 },
                 onPrevious = { turn(-1) },
                 onNext = { turn(1) },
+                speak = chapter?.plain?.let { plain -> { readAloud.toggle(anchor, plain) } },
+                speaking = readAloud.playing,
             )
         }
 
@@ -553,6 +697,9 @@ fun ReaderScreen(
                 pdf = pdf,
                 colors = colors,
                 onChange = { next -> preferences.update { next } },
+                onPickFont = {
+                    fontPicker.launch(arrayOf("font/ttf", "font/otf", "application/x-font-ttf", "application/octet-stream"))
+                },
                 onDismiss = { sheet = "" },
             )
             "contents" -> ContentsSheet(
@@ -578,6 +725,15 @@ fun ReaderScreen(
                     onDismiss = { sheet = "" },
                 )
             }
+            "search" -> SearchSheet(
+                book = current,
+                onSearch = { query -> searchBook(current, query) },
+                onPick = { hit ->
+                    sheet = ""
+                    jump(hit.section, hit.start)
+                },
+                onDismiss = { sheet = "" },
+            )
         }
         pendingNote?.let { range ->
             val quote = body?.plain?.substring(range.first.coerceAtLeast(0), (range.last + 1).coerceAtMost(body?.plain?.length ?: 0)).orEmpty()
@@ -639,6 +795,7 @@ private fun ReaderTopBar(
     visibility: AnimatedVisibilityScope?,
     onBack: () -> Unit,
     onBookmark: () -> Unit,
+    onSearch: (() -> Unit)?,
     onContents: () -> Unit,
     onSettings: () -> Unit,
 ) {
@@ -692,6 +849,9 @@ private fun ReaderTopBar(
                     tint = if (saved) mark else ink,
                 )
             }
+            if (onSearch != null) {
+                IconButton(onClick = onSearch) { Icon(LibrumIcons.Search, contentDescription = "Search in book", tint = ink) }
+            }
             IconButton(onClick = onSettings) { Icon(LibrumIcons.Type, contentDescription = "Reading settings", tint = ink) }
         }
         LinearProgressIndicator(
@@ -719,6 +879,8 @@ private fun ReaderBottomBar(
     onScrubDone: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
+    speak: (() -> Unit)?,
+    speaking: Boolean,
 ) {
     val caption = TextStyle(color = quiet, fontSize = 12.sp, lineHeight = 16.sp)
     val sliderColors = SliderDefaults.colors(
@@ -733,6 +895,15 @@ private fun ReaderBottomBar(
         ) {
             IconButton(onClick = onPrevious, enabled = canPrevious) {
                 Icon(LibrumIcons.ChevronLeft, contentDescription = "Previous page", tint = if (canPrevious) ink else quiet)
+            }
+            if (speak != null) {
+                IconButton(onClick = speak) {
+                    Icon(
+                        if (speaking) LibrumIcons.Pause else LibrumIcons.Speaker,
+                        contentDescription = if (speaking) "Pause reading aloud" else "Read aloud",
+                        tint = ink,
+                    )
+                }
             }
             Column(Modifier.weight(1f)) {
                 Slider(
@@ -786,4 +957,20 @@ private fun setSystemBars(view: View, shown: Boolean, darkIcons: Boolean? = null
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller.hide(WindowInsetsCompat.Type.systemBars())
     }
+}
+
+private fun Context.findActivity(): Activity? {
+    var context: Context = this
+    while (context is ContextWrapper) {
+        if (context is Activity) return context
+        context = context.baseContext
+    }
+    return null
+}
+
+/** Minutes to the end of the book at the pace recorded so far, or null without enough history. */
+private fun minutesLeft(book: Book, millis: Long): Int? {
+    if (book.percent <= 0 || book.percent >= 100 || millis <= 0) return null
+    val remaining = millis.toDouble() * (100 - book.percent) / book.percent
+    return max(1, (remaining / 60_000).roundToInt())
 }

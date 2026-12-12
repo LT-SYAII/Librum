@@ -52,6 +52,9 @@ private val ArtCache = object : LruCache<String, ImageBitmap>(8 * 1024 * 1024) {
     override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
 }
 
+/** Drops decoded covers after a restore or a cover change. */
+fun clearJacketCache() = ArtCache.evictAll()
+
 /**
  * An original jacket for a book without cover art, or the cover the publisher supplied. The
  * artwork is drawn in a 144 x 206 design space; text is measured at its real size to stay sharp.
@@ -60,13 +63,14 @@ private val ArtCache = object : LruCache<String, ImageBitmap>(8 * 1024 * 1024) {
 fun Jacket(book: Book, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val art by key(book.id, book.cover) {
-        produceState<ImageBitmap?>(ArtCache.get(book.id)) {
+        val cacheKey = "${book.id}:${book.cover}"
+        produceState<ImageBitmap?>(ArtCache.get(cacheKey)) {
             if (book.cover.isNotEmpty() && value == null) {
                 val loaded = withContext(Dispatchers.IO) {
                     BookFiles.image(File(Library.get(context).directory(book.id), book.cover), 480)?.asImageBitmap()
                 }
                 if (loaded != null) {
-                    ArtCache.put(book.id, loaded)
+                    ArtCache.put(cacheKey, loaded)
                     value = loaded
                 }
             }

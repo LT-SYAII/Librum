@@ -2,12 +2,18 @@
 
 package app.librum.reader.ui.stats
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,10 +29,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.LinearProgressIndicator
@@ -45,9 +53,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -57,6 +68,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.librum.reader.Book
+import app.librum.reader.ReadingReminder
+import app.librum.reader.data.AppSettings
 import app.librum.reader.data.LibraryStore
 import app.librum.reader.ui.LibrumIcons
 import app.librum.reader.ui.formatDuration
@@ -66,16 +79,39 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 private val DayInitials = arrayOf("M", "T", "W", "T", "F", "S", "S")
 private val DayNames = arrayOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 /** A dashboard for the hours spent reading: today, the last seven days, and every book. */
 @Composable
-fun StatsScreen(store: LibraryStore, onLibrary: () -> Unit, onOpen: (String) -> Unit) {
+fun StatsScreen(store: LibraryStore, settings: AppSettings, onLibrary: () -> Unit, onOpen: (String) -> Unit) {
     val daily by store.daily.collectAsStateWithLifecycle()
     val byBook by store.byBook.collectAsStateWithLifecycle()
     val books by store.books.collectAsStateWithLifecycle()
+    val goal by settings.goalMinutes.collectAsStateWithLifecycle()
+    val reminder by settings.reminder.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            settings.setReminder(true)
+            ReadingReminder.schedule(context)
+        }
+    }
+    fun setReminder(enabled: Boolean) {
+        if (!enabled) {
+            settings.setReminder(false)
+            ReadingReminder.cancel(context)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            settings.setReminder(true)
+            ReadingReminder.schedule(context)
+        }
+    }
     val behavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val today = LocalDate.now()
     val dayNames = remember(today) { (6 downTo 0).map { today.minusDays(it.toLong()) } }
@@ -111,8 +147,10 @@ fun StatsScreen(store: LibraryStore, onLibrary: () -> Unit, onOpen: (String) -> 
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 item(key = "today") { TodayCard(todayMillis, weekTotal, total, streak) }
+                item(key = "goal") { GoalCard(todayMillis, goal, reminder, onGoal = settings::setGoalMinutes, onReminder = ::setReminder) }
                 item(key = "week") { WeekCard(dayNames, week, today) }
                 item(key = "calendar") { ReadingCalendar(today, daily) }
+                item(key = "heatmap") { ReadingHeatmap(today, daily) }
                 item(key = "heading") {
                     Text(
                         "By book",
@@ -158,6 +196,38 @@ private fun ReadingCalendar(today: LocalDate, daily: Map<String, Long>) {
                                 color = if (selected == day) colors.onPrimary else colors.onSurface)
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReadingHeatmap(today: LocalDate, daily: Map<String, Long>) {
+    val colors = MaterialTheme.colorScheme
+    val days = remember(today) { (363 downTo 0).map { today.minusDays(it.toLong()) } }
+    val peak = remember(daily) { max(1L, daily.values.maxOrNull() ?: 1L) }
+    Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainerLow) {
+        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+            Text("The reading year", style = MaterialTheme.typography.titleLarge)
+            Text(
+                "52 weeks, darkest for the longest days",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+            Canvas(Modifier.fillMaxWidth().padding(top = 14.dp).height(92.dp)) {
+                val cell = minOf(size.width / 52f, size.height / 7f)
+                val gap = (cell * 0.18f).coerceAtLeast(1f)
+                days.forEachIndexed { index, date ->
+                    val millis = daily[date.toString()] ?: 0L
+                    val fraction = (millis.toFloat() / peak).coerceIn(0f, 1f)
+                    drawRoundRect(
+                        color = if (millis == 0L) colors.surfaceVariant.copy(alpha = 0.5f)
+                        else colors.primary.copy(alpha = 0.18f + 0.82f * fraction),
+                        topLeft = Offset((index / 7) * cell, (index % 7) * cell),
+                        size = Size(cell - gap, cell - gap),
+                        cornerRadius = CornerRadius(gap),
+                    )
                 }
             }
         }
@@ -228,6 +298,44 @@ private fun TodayCard(todayMillis: Long, weekMillis: Long, totalMillis: Long, st
                     Metric("Streak", "$streak ${if (streak == 1) "day" else "days"}")
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun GoalCard(todayMillis: Long, goal: Int, reminder: Boolean, onGoal: (Int) -> Unit, onReminder: (Boolean) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Daily goal", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                Text(
+                    if (goal > 0) "${formatDuration(todayMillis)} / $goal min" else "Off",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.primary,
+                )
+            }
+            if (goal > 0) {
+                LinearProgressIndicator(
+                    progress = { (todayMillis / (goal * 60_000f)).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(6.dp),
+                )
+            }
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(0 to "Off", 15 to "15 min", 30 to "30 min", 45 to "45 min", 60 to "60 min").forEach { (value, label) ->
+                    FilterChip(selected = goal == value, onClick = { onGoal(value) }, label = { Text(label) })
+                }
+            }
+            FilterChip(
+                selected = reminder,
+                onClick = { onReminder(!reminder) },
+                label = { Text("Remind me at 20:00") },
+                leadingIcon = { Icon(LibrumIcons.Clock, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                modifier = Modifier.padding(top = 8.dp),
+            )
         }
     }
 }
@@ -404,6 +512,19 @@ private fun BookTime(book: Book, millis: Long, onOpen: () -> Unit) {
                         "${book.percent}%",
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.onSurfaceVariant,
+                    )
+                }
+                val left = if (book.percent in 1..99 && millis > 0) {
+                    (millis.toDouble() * (100 - book.percent) / book.percent / 60_000).roundToInt()
+                } else {
+                    null
+                }
+                if (left != null) {
+                    Text(
+                        "About $left min to finish",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
                     )
                 }
             }

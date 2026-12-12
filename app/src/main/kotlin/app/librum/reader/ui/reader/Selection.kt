@@ -7,12 +7,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -205,14 +207,26 @@ fun SelectableText(
                             .background(ink),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        listOf("Highlight", "Note", "Copy").forEach { label ->
+                        HighlightInks.forEachIndexed { index, color ->
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { act("highlight:$index") }
+                                    .semantics { contentDescription = "Highlight in ${HighlightNames[index]}" }
+                                    .padding(horizontal = 9.dp, vertical = 14.dp)
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .background(color),
+                            )
+                        }
+                        listOf("Note", "Copy").forEach { label ->
                             BasicText(
                                 text = label,
                                 style = TextStyle(color = paper, fontSize = 14.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.1.sp),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(14.dp))
                                     .clickable { act(label.lowercase()) }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
                             )
                         }
                     }

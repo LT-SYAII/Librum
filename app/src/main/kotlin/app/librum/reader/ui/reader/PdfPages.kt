@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -56,6 +58,7 @@ fun PdfBook(
     book: Book,
     directory: File,
     zoom: Int,
+    spread: Boolean,
     pageWidth: Int,
     viewportHeight: Int,
     state: LazyListState,
@@ -64,12 +67,25 @@ fun PdfBook(
     onError: (String) -> Unit,
 ) {
     val tap by rememberUpdatedState(onTap)
-    val width = pageWidth * (zoom + 1)
+    val columns = if (spread) 2 else 1
+    val width = (pageWidth / columns) * (zoom + 1)
+    val rows = (book.count + columns - 1) / columns
     LazyColumn(state = state, modifier = Modifier.fillMaxSize().pointerInput(book.id) {
         detectTapGestures { tap(it.x, size.width.toFloat()) }
     }) {
-        items(count = book.count, key = { "${book.id}:$it:$width" }) { index ->
-            PdfPage(book, directory, index, width, viewportHeight, zoom, onMeasured, onError)
+        items(count = rows, key = { "${book.id}:$it:$width:$columns" }) { row ->
+            Row(Modifier.fillMaxWidth()) {
+                for (column in 0 until columns) {
+                    val index = row * columns + column
+                    if (index < book.count) {
+                        Box(Modifier.weight(1f)) {
+                            PdfPage(book, directory, index, width, viewportHeight, zoom, onMeasured, onError)
+                        }
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
         }
     }
 }

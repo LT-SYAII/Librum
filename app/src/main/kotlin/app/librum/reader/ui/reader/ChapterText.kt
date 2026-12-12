@@ -1,12 +1,16 @@
+@file:OptIn(ExperimentalTextApi::class)
+
 package app.librum.reader.ui.reader
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.Modifier
@@ -15,9 +19,11 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -31,10 +37,26 @@ import app.librum.reader.data.Spacing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 /** The object-replacement character that marks an illustration in a chapter's text. */
 const val Picture = '\uFFFC'
+
+/** Highlight inks offered in the reader, in the order saved in the database. */
+val HighlightInks = listOf(Color(0xFFE8D88D), Color(0xFFBFD8B8), Color(0xFFE6B5AC))
+val HighlightNames = listOf("Ochre", "Sage", "Rose")
+
+/** A saved passage and the colour it was marked with. */
+class Passage(val range: IntRange, val color: Color)
+
+/** Font files imported by the reader, decoded once per process. */
+private val CustomFonts = ConcurrentHashMap<String, FontFamily>()
+
+fun customFontFamily(path: String): FontFamily? {
+    if (path.isEmpty() || !File(path).isFile) return null
+    return CustomFonts.getOrPut(path) { FontFamily(Font(File(path))) }
+}
 
 /**
  * The reader's type. Every attribute is spelled out so that layout in the composable and layout in
@@ -44,7 +66,7 @@ fun readerTextStyle(settings: ReaderSettings, colors: ReaderColors): TextStyle =
     color = colors.ink,
     fontSize = settings.size.sp,
     lineHeight = (settings.size * Spacing.leading(settings.spacing)).sp,
-    fontFamily = when (settings.face) {
+    fontFamily = customFontFamily(settings.customFont) ?: when (settings.face) {
         Face.SANS -> FontFamily.SansSerif
         Face.MONO -> FontFamily.Monospace
         else -> FontFamily.Serif
@@ -52,7 +74,8 @@ fun readerTextStyle(settings: ReaderSettings, colors: ReaderColors): TextStyle =
     fontWeight = FontWeight.Normal,
     fontStyle = FontStyle.Normal,
     letterSpacing = 0.sp,
-    textAlign = TextAlign.Start,
+    textAlign = if (settings.justify) TextAlign.Justify else TextAlign.Start,
+    hyphens = if (settings.hyphenate) Hyphens.Auto else Hyphens.None,
 )
 
 /** One chapter as the reader consumes it: plain text, its pictures, and their decoded images. */
@@ -80,7 +103,7 @@ class ReadingText(
 fun readingText(
     body: ChapterBody,
     range: IntRange,
-    highlights: List<IntRange>,
+    highlights: List<Passage>,
     density: Density,
     maxWidthPx: Int,
     maxHeightPx: Float,
@@ -113,9 +136,9 @@ fun readingText(
             }
         }
         highlights.forEach { saved ->
-            val start = (saved.first - base).coerceAtLeast(0)
-            val end = (saved.last + 1 - base).coerceAtMost(length)
-            if (end > start) addStyle(SpanStyle(background = colors.highlight, color = colors.onHighlight), start, end)
+            val start = (saved.range.first - base).coerceAtLeast(0)
+            val end = (saved.range.last + 1 - base).coerceAtMost(length)
+            if (end > start) addStyle(SpanStyle(background = saved.color.copy(alpha = if (colors.dark) 0.42f else 0.55f)), start, end)
         }
     }
     return ReadingText(annotated, placeholders, inline)

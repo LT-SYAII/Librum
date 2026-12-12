@@ -19,6 +19,12 @@ class AppSettings(context: Context) {
     private val _sort = MutableStateFlow(prefs.getString("sort", null) ?: Sort.ALL.getOrElse(legacy.getInt("sort", 0)) { Sort.NEWEST })
     val sort: StateFlow<String> = _sort
 
+    private val _goalMinutes = MutableStateFlow(prefs.getInt("goalMinutes", 0))
+    val goalMinutes: StateFlow<Int> = _goalMinutes
+
+    private val _reminder = MutableStateFlow(prefs.getBoolean("reminder", false))
+    val reminder: StateFlow<Boolean> = _reminder
+
     fun setWallpaper(enabled: Boolean) {
         prefs.edit().putBoolean("wallpaper", enabled).apply()
         _wallpaper.value = enabled
@@ -32,6 +38,16 @@ class AppSettings(context: Context) {
     fun setSort(sort: String) {
         prefs.edit().putString("sort", sort).apply()
         _sort.value = sort
+    }
+
+    fun setGoalMinutes(minutes: Int) {
+        prefs.edit().putInt("goalMinutes", minutes).apply()
+        _goalMinutes.value = minutes
+    }
+
+    fun setReminder(enabled: Boolean) {
+        prefs.edit().putBoolean("reminder", enabled).apply()
+        _reminder.value = enabled
     }
 
     object Sort {
@@ -58,6 +74,14 @@ data class ReaderSettings(
     val spacing: Int = Spacing.BOOK,
     val flow: Int = Flow.SCROLL,
     val zoom: Int = 0,
+    val margin: Int = Margin.NORMAL,
+    val justify: Boolean = false,
+    val hyphenate: Boolean = true,
+    val spread: Boolean = true,
+    val brightness: Float = -1f,
+    val keepAwake: Boolean = true,
+    val volumeTurn: Boolean = false,
+    val customFont: String = "",
 )
 
 object Palette {
@@ -110,6 +134,24 @@ object Flow {
     const val PAGED = 1
 }
 
+/** Side margins around the reading column. */
+object Margin {
+    const val NARROW = 0
+    const val NORMAL = 1
+    const val WIDE = 2
+    val ALL = listOf(NARROW, NORMAL, WIDE)
+    fun label(margin: Int) = when (margin) {
+        NARROW -> "Narrow"
+        WIDE -> "Wide"
+        else -> "Normal"
+    }
+    fun dp(margin: Int) = when (margin) {
+        NARROW -> 10
+        WIDE -> 36
+        else -> 20
+    }
+}
+
 class ReaderPreferences(context: Context) {
     private val prefs = context.getSharedPreferences("reader", Context.MODE_PRIVATE)
 
@@ -123,6 +165,14 @@ class ReaderPreferences(context: Context) {
         spacing = prefs.getInt("spacing", Spacing.BOOK),
         flow = prefs.getInt("flow", Flow.SCROLL),
         zoom = prefs.getInt("zoom", 0).coerceIn(0, 1),
+        margin = prefs.getInt("margin", Margin.NORMAL).coerceIn(0, 2),
+        justify = prefs.getBoolean("justify", false),
+        hyphenate = prefs.getBoolean("hyphenate", true),
+        spread = prefs.getBoolean("spread", true),
+        brightness = prefs.getFloat("brightness", -1f),
+        keepAwake = prefs.getBoolean("keepAwake", true),
+        volumeTurn = prefs.getBoolean("volumeTurn", false),
+        customFont = prefs.getString("customFont", "").orEmpty(),
     )
 
     fun update(change: (ReaderSettings) -> ReaderSettings) {
@@ -134,6 +184,14 @@ class ReaderPreferences(context: Context) {
             .putInt("spacing", next.spacing)
             .putInt("flow", next.flow)
             .putInt("zoom", next.zoom)
+            .putInt("margin", next.margin)
+            .putBoolean("justify", next.justify)
+            .putBoolean("hyphenate", next.hyphenate)
+            .putBoolean("spread", next.spread)
+            .putFloat("brightness", next.brightness)
+            .putBoolean("keepAwake", next.keepAwake)
+            .putBoolean("volumeTurn", next.volumeTurn)
+            .putString("customFont", next.customFont)
             .apply()
         _settings.value = next
     }

@@ -1,6 +1,6 @@
 # Librum
 
-Librum is an offline novel reader for Android 8.0 and later. Tap **Read** to open the first of three original short stories, or **Import** to pick your own books. You can install the [0.2.0 test APK](https://github.com/LT-SYAII/Librum/releases/tag/v0.2.0) over the signed 0.1.0 release to keep your library.
+Librum is an offline novel reader for Android 8.0 and later. Tap **Read** to open the first of three original short stories, or **Import** to pick your own books. You can install the [0.3.0 test APK](https://github.com/LT-SYAII/Librum/releases/tag/v0.3.0) over the signed 0.1.0 release to keep your library.
 
 ## Reading
 
@@ -10,17 +10,20 @@ Librum is an offline novel reader for Android 8.0 and later. Tap **Read** to ope
 
 Imports are limited to 128 MB per file, or 8 MB for plain text. Importing the same file twice keeps one library entry and preserves its notes.
 
-Tap the chapter title for contents and saved places. **Aa** controls reading flow, type size, typeface, line spacing, and page color. Long-press text to highlight or attach a note. Reading position is saved automatically, including when switching between scrolling and page turns.
+Tap the chapter title for contents and saved places. **Aa** controls reading flow, type size, typeface, line spacing, margins, justification, hyphenation, a font file of your own, brightness, and page color. Long-press text to highlight it in one of three colors or attach a note. The speaker button reads the chapter aloud and follows the spoken sentence. Reading position is saved automatically, including when switching between scrolling and page turns; on a wide screen, pages can sit side by side.
+
 
 ## Library and notebook
 
 Tap a shelf tab to filter, or **+** to create a shelf. Tap a cover to read; hold it, or use **⋮** in list view, to move the book, change its status, or remove it. Search by title or author, narrow the results by reading status, or change the sort order under **Library options**. On Android 12 or later the same menu lets you use your wallpaper colors.
 
-The **Notebook** holds bookmarks, highlights, and editable notes. Tap an entry to return to the passage. **Activity** shows foreground reading time by book, a seven-day chart, a daily streak, and a four-week calendar. Tap a date to see how long you read. Removing a book also removes its saved places and activity. The original document stays in place.
+The **Notebook** holds bookmarks, highlights, and editable notes, with search, filters, sorting, Markdown export, and shareable quote cards. Tap an entry to return to the passage. **Activity** shows foreground reading time by book, a seven-day chart, a daily streak, a four-week calendar, a 52-week heatmap, a daily goal with an optional reminder, and an estimate of the time left in each book. Tap a date to see how long you read. Removing a book also removes its saved places and activity. The original document stays in place.
+
+The library can be backed up to a zip file and restored later, and a home-screen widget shows the book in progress. Backups include books, notes, positions, and reading history.
 
 ## Build and run
 
-The 0.2.0 interface uses Jetpack Compose and Material 3. `MainActivity.kt` opens the library, notebook, activity dashboard, and reader in one navigation host. Phones use a bottom bar; wide windows use a navigation rail. The Compose screens use the same SQLite database, importers, and book files as 0.1.0.
+The interface uses Jetpack Compose and Material 3. `MainActivity.kt` opens the library, notebook, activity dashboard, and reader in one navigation host. Phones use a bottom bar; wide windows use a navigation rail. The Compose screens use the same SQLite database, importers, and book files as 0.1.0.
 
 Open the project in Android Studio, or set `ANDROID_HOME` to an SDK installation containing Android Platform 37 (Android 17) and Build Tools 36.0.0. With JDK 21:
 

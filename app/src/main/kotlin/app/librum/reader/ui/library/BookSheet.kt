@@ -56,6 +56,7 @@ fun BookSheet(
     onStatus: (Int) -> Unit,
     onRemove: () -> Unit,
     onNewShelf: () -> Unit,
+    onEdit: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -171,8 +172,16 @@ fun BookSheet(
                 )
             }
             TextButton(
-                onClick = onRemove,
+                onClick = onEdit,
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            ) {
+                Icon(LibrumIcons.Pen, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(10.dp))
+                Text("Edit details")
+            }
+            TextButton(
+                onClick = onRemove,
+                modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
             ) {
                 Icon(LibrumIcons.Trash, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -201,6 +210,45 @@ fun RemoveDialog(book: Book, onDismiss: () -> Unit, onConfirm: () -> Unit) {
             ) { Text("Remove") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Keep") } },
+    )
+}
+
+@Composable
+fun EditBookDialog(book: Book, onChangeCover: () -> Unit, onSave: (String, String) -> Unit, onDismiss: () -> Unit) {
+    var title by rememberSaveable(book.id) { mutableStateOf(book.title) }
+    var author by rememberSaveable(book.id) { mutableStateOf(book.author) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit details") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it.take(120) },
+                    singleLine = true,
+                    label = { Text("Title") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = author,
+                    onValueChange = { author = it.take(80) },
+                    singleLine = true,
+                    label = { Text("Author") },
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                )
+                TextButton(onClick = onChangeCover, modifier = Modifier.padding(top = 8.dp)) {
+                    Icon(LibrumIcons.Palette, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Choose a cover image")
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(title.trim(), author.trim()) }, enabled = title.isNotBlank() && author.isNotBlank()) {
+                Text("Save")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 

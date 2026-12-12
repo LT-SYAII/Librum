@@ -243,6 +243,7 @@ fun LibrumApp(store: LibraryStore, settings: AppSettings, reader: ReaderPreferen
                                     composable("stats") {
                                         StatsScreen(
                                             store = store,
+                                            settings = settings,
                                             onLibrary = { navController.openTab("library") },
                                             onOpen = { openBook(it, -1, -1) },
                                         )
