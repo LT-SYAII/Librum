@@ -67,12 +67,15 @@ private fun translatePage(text: String, source: String, target: String): String 
         if (status !in 200..299) throw IOException("HTTP $status")
         if ("sorry" in connection.url.toString()) throw IOException("Google asked for a captcha")
         val html = connection.inputStream.bufferedReader().use { it.readText() }
-        return Jsoup.parse(html).selectFirst("div.result-container")?.text()?.takeIf { it.isNotBlank() }
-            ?: throw IOException("no translation in the response")
+        return translationFromPage(html) ?: throw IOException("no translation in the response")
     } finally {
         connection.disconnect()
     }
 }
+
+/** Pulls the translated text out of Google Translate's mobile page. */
+internal fun translationFromPage(html: String): String? =
+    Jsoup.parse(html).selectFirst("div.result-container")?.text()?.takeIf { it.isNotBlank() }
 
 private fun translateJson(text: String, source: String, target: String): String {
     val query = URLEncoder.encode(text, "UTF-8")
@@ -85,18 +88,23 @@ private fun translateJson(text: String, source: String, target: String): String 
         val status = connection.responseCode
         if (status !in 200..299) throw IOException("HTTP $status")
         val body = connection.inputStream.bufferedReader().use { it.readText() }
-        val segments = JSONArray(body).optJSONArray(0) ?: throw IOException("no translation in the response")
-        val translated = buildString {
-            for (index in 0 until segments.length()) {
-                val segment = segments.optJSONArray(index) ?: continue
-                val words = segment.optString(0)
-                if (words.isNotEmpty()) append(words)
-            }
-        }
-        return translated.trim().ifEmpty { throw IOException("no translation in the response") }
+        return translationFromJson(body)
     } finally {
         connection.disconnect()
     }
+}
+
+/** Joins the translated segments of the JSON endpoint's response. */
+internal fun translationFromJson(body: String): String {
+    val segments = JSONArray(body).optJSONArray(0) ?: throw IOException("no translation in the response")
+    val translated = buildString {
+        for (index in 0 until segments.length()) {
+            val segment = segments.optJSONArray(index) ?: continue
+            val words = segment.optString(0)
+            if (words.isNotEmpty()) append(words)
+        }
+    }
+    return translated.trim().ifEmpty { throw IOException("no translation in the response") }
 }
 
 /** Splits at a word or sentence boundary so each piece stays under [limit]. */
