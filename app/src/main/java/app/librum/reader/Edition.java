@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 /** The common reading order produced by the text and EPUB importers. */
-final class Edition {
+public final class Edition {
     String title, author = "Unknown author", cover = "";
     final List<Chapter> chapters = new ArrayList<>();
     int pdfPages;
@@ -47,9 +47,9 @@ final class Edition {
         }
     }
 
-    static final class Chapter {
-        final String title, text;
-        final Map<Integer, String> pictures;
+    public static final class Chapter {
+        public final String title, text;
+        public final Map<Integer, String> pictures;
 
         Chapter(String title, String text) {
             this(title, text, new LinkedHashMap<>());

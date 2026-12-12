@@ -21,10 +21,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-final class Library extends SQLiteOpenHelper {
+public final class Library extends SQLiteOpenHelper {
     private final Context context;
 
-    static Library get(Context context) {
+    public static Library get(Context context) {
         return ((LibrumApp) context.getApplicationContext()).library();
     }
 
@@ -77,7 +77,7 @@ final class Library extends SQLiteOpenHelper {
         throw new IllegalStateException("Unknown library version: " + oldVersion);
     }
 
-    File directory(String id) {
+    public File directory(String id) {
         return new File(new File(context.getFilesDir(), "editions"), id);
     }
 
@@ -137,7 +137,7 @@ final class Library extends SQLiteOpenHelper {
         }
     }
 
-    List<Book> books() {
+    public List<Book> books() {
         List<Book> books = new ArrayList<>();
         try (Cursor c =
                 getReadableDatabase()
@@ -147,7 +147,7 @@ final class Library extends SQLiteOpenHelper {
         return books;
     }
 
-    Book book(String id) {
+    public Book book(String id) {
         if (id == null) return null;
         try (Cursor c =
                 getReadableDatabase()
@@ -156,7 +156,7 @@ final class Library extends SQLiteOpenHelper {
         }
     }
 
-    Edition.Chapter chapter(String id, int pos) {
+    public Edition.Chapter chapter(String id, int pos) {
         try (Cursor c =
                 getReadableDatabase()
                         .rawQuery(
@@ -177,11 +177,11 @@ final class Library extends SQLiteOpenHelper {
         }
     }
 
-    List<String> contents(String id) {
+    public List<String> contents(String id) {
         return strings("SELECT title FROM chapters WHERE book=? ORDER BY pos", new String[] {id});
     }
 
-    List<String> shelves() {
+    public List<String> shelves() {
         return strings("SELECT name FROM shelves ORDER BY name COLLATE NOCASE", null);
     }
 
@@ -193,7 +193,7 @@ final class Library extends SQLiteOpenHelper {
         return result;
     }
 
-    boolean createShelf(String name) {
+    public boolean createShelf(String name) {
         ContentValues values = new ContentValues();
         values.put("name", name);
         return getWritableDatabase()
@@ -202,12 +202,12 @@ final class Library extends SQLiteOpenHelper {
                 != -1;
     }
 
-    void move(String id, String shelf) {
+    public void move(String id, String shelf) {
         getWritableDatabase()
                 .execSQL("UPDATE books SET shelf=? WHERE id=?", new Object[] {shelf, id});
     }
 
-    void opened(String id) {
+    public void opened(String id) {
         getWritableDatabase()
                 .execSQL(
                         "UPDATE books SET opened=?,status=CASE WHEN status=0 THEN 1 ELSE status END"
@@ -215,7 +215,7 @@ final class Library extends SQLiteOpenHelper {
                         new Object[] {System.currentTimeMillis(), id});
     }
 
-    void status(String id, int status) {
+    public void status(String id, int status) {
         String reset = status == Book.UNREAD ? ",section=0,anchor=0,percent=0,opened=0" : "";
         getWritableDatabase()
                 .execSQL(
@@ -223,24 +223,24 @@ final class Library extends SQLiteOpenHelper {
                         new Object[] {status, id});
     }
 
-    void position(String id, int section, int anchor, int percent) {
+    public void position(String id, int section, int anchor, int percent) {
         getWritableDatabase()
                 .execSQL(
                         "UPDATE books SET section=?,anchor=?,percent=? WHERE id=?",
                         new Object[] {section, anchor, percent, id});
     }
 
-    void remove(String id) {
+    public void remove(String id) {
         synchronized (BookFiles.class) {
             getWritableDatabase().delete("books", "id=?", new String[] {id});
             BookFiles.discard(directory(id));
         }
     }
 
-    static final class Mark {
-        final long id;
-        final String book, title, quote, note, location;
-        final int section, start, end;
+    public static final class Mark {
+        public final long id;
+        public final String book, title, quote, note, location;
+        public final int section, start, end;
 
         Mark(Cursor c) {
             id = c.getLong(0);
@@ -254,12 +254,12 @@ final class Library extends SQLiteOpenHelper {
             location = c.getString(8);
         }
 
-        boolean bookmark() {
+        public boolean bookmark() {
             return start == end;
         }
     }
 
-    List<Mark> marks(String book, Integer section) {
+    public List<Mark> marks(String book, Integer section) {
         String where =
                 book == null ? "" : " WHERE m.book=?" + (section == null ? "" : " AND m.section=?");
         String[] args =
@@ -284,7 +284,7 @@ final class Library extends SQLiteOpenHelper {
         return result;
     }
 
-    void mark(String book, int section, int start, int end, String quote, String note) {
+    public void mark(String book, int section, int start, int end, String quote, String note) {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
@@ -303,18 +303,18 @@ final class Library extends SQLiteOpenHelper {
         }
     }
 
-    void editMark(long id, String note) {
+    public void editMark(long id, String note) {
         getWritableDatabase()
                 .execSQL(
                         "UPDATE marks SET note=?,updated=? WHERE id=?",
                         new Object[] {note, System.currentTimeMillis(), id});
     }
 
-    void removeMark(long id) {
+    public void removeMark(long id) {
         getWritableDatabase().delete("marks", "id=?", new String[] {String.valueOf(id)});
     }
 
-    void recordTime(String id, long elapsed, long endWallTime) {
+    public void recordTime(String id, long elapsed, long endWallTime) {
         if (elapsed <= 0) return;
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
@@ -341,11 +341,11 @@ final class Library extends SQLiteOpenHelper {
         }
     }
 
-    Map<String, Long> dailyTotals() {
+    public Map<String, Long> dailyTotals() {
         return totals("SELECT day,SUM(millis) FROM activity GROUP BY day ORDER BY day");
     }
 
-    Map<String, Long> bookTotals() {
+    public Map<String, Long> bookTotals() {
         return totals(
                 "SELECT book,SUM(millis) AS total FROM activity GROUP BY book ORDER BY total DESC");
     }

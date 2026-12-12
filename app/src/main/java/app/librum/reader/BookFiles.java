@@ -25,10 +25,10 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
 import java.util.UUID;
 
-final class BookFiles {
+public final class BookFiles {
     private static final int MIB = 1024 * 1024;
 
-    static String importUri(Context context, Uri uri) throws IOException {
+    public static String importUri(Context context, Uri uri) throws IOException {
         ContentResolver resolver = context.getContentResolver();
         String name = "Book";
         try (Cursor cursor =
@@ -148,7 +148,7 @@ final class BookFiles {
         return edition;
     }
 
-    static Bitmap pdfPage(File file, int index, int width) throws IOException {
+    public static Bitmap pdfPage(File file, int index, int width) throws IOException {
         try (ParcelFileDescriptor fd =
                         ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
                 PdfRenderer pdf = new PdfRenderer(fd)) {
@@ -168,7 +168,7 @@ final class BookFiles {
         }
     }
 
-    static Bitmap image(File file, int maxEdge) {
+    public static Bitmap image(File file, int maxEdge) {
         BitmapFactory.Options options = new BitmapFactory.Options();
         options.inJustDecodeBounds = true;
         BitmapFactory.decodeFile(file.getPath(), options);

@@ -2,12 +2,12 @@ package app.librum.reader;
 
 import android.database.Cursor;
 
-final class Book {
-    static final int UNREAD = 0, READING = 1, FINISHED = 2;
-    static final String[] STATUSES = {"Unread", "Reading", "Finished"};
-    final String id, title, author, format, cover, shelf;
-    final int count, section, anchor, percent, status, design;
-    final long opened, added;
+public final class Book {
+    public static final int UNREAD = 0, READING = 1, FINISHED = 2;
+    public static final String[] STATUSES = {"Unread", "Reading", "Finished"};
+    public final String id, title, author, format, cover, shelf;
+    public final int count, section, anchor, percent, status, design;
+    public final long opened, added;
 
     Book(Cursor c) {
         id = c.getString(c.getColumnIndexOrThrow("id"));
@@ -26,11 +26,11 @@ final class Book {
         added = c.getLong(c.getColumnIndexOrThrow("added"));
     }
 
-    boolean pdf() {
+    public boolean pdf() {
         return "PDF".equals(format);
     }
 
-    String statusLabel() {
+    public String statusLabel() {
         return status == READING ? percent + "% read" : STATUSES[status];
     }
 }

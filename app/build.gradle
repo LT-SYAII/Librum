@@ -1,4 +1,7 @@
-plugins { id 'com.android.application' }
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.plugin.compose'
+}
 
 // Release credentials never live in this repository. Point LIBRUM_SIGNING_DIR at a folder holding
 // librum-release.p12 and password.txt; it defaults to ~/.librum-signing (see README.md).
@@ -9,14 +12,14 @@ def signingReady = signingKey.isFile() && signingPassword.isFile()
 
 android {
     namespace 'app.librum.reader'
-    compileSdk 36
+    compileSdk 37
 
     defaultConfig {
         applicationId 'app.librum.reader'
         minSdk 26
-        targetSdk 36
-        versionCode 1
-        versionName '0.1.0'
+        targetSdk 37
+        versionCode 2
+        versionName '0.2.0'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 
@@ -41,6 +44,10 @@ android {
         }
     }
 
+    buildFeatures {
+        compose true
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -49,16 +56,38 @@ android {
     testOptions {
         unitTests.includeAndroidResources = true
         unitTests.all {
-            maxHeapSize = '512m'
+            maxHeapSize = '640m'
             systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
         }
     }
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+
 dependencies {
     implementation 'org.jsoup:jsoup:1.18.3'
+
+    def composeBom = platform('androidx.compose:compose-bom:2026.02.01')
+    implementation composeBom
+    implementation 'androidx.core:core-ktx:1.16.0'
+    implementation 'androidx.core:core-splashscreen:1.0.1'
+    implementation 'androidx.activity:activity-compose:1.12.2'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.8.7'
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.ui:ui-tooling-preview'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.navigation:navigation-compose:2.9.3'
+
+    debugImplementation 'androidx.compose.ui:ui-tooling'
+    debugImplementation 'androidx.compose.ui:ui-test-manifest'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.robolectric:robolectric:4.18.1'
+    testImplementation 'androidx.compose.ui:ui-test-junit4'
     androidTestImplementation 'androidx.test:runner:1.7.0'
     androidTestImplementation 'junit:junit:4.13.2'
 }

@@ -1,12 +1,16 @@
 <resources>
-    <style name="LibrumTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+    <style name="LibrumTheme" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#246455</item>
-        <item name="android:windowBackground">#F7F8F3</item>
-        <item name="android:statusBarColor">#F7F8F3</item>
-        <item name="android:navigationBarColor">#F7F8F3</item>
+        <item name="android:windowBackground">@color/paper</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+
+    <style name="Librum.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/pine</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="postSplashScreenTheme">@style/LibrumTheme</item>
     </style>
 </resources>
