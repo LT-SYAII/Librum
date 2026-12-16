@@ -69,6 +69,8 @@ data class BrandColors(
     val onMarkGreen: Color,
     val markClay: Color,
     val onMarkClay: Color,
+    /** Ink for text and icons sitting on [lime]. */
+    val onLime: Color,
 )
 
 private fun lightBrand() = BrandColors(
@@ -97,6 +99,7 @@ private fun lightBrand() = BrandColors(
     onMarkGreen = Color(0xFF26331C),
     markClay = Color(0xFFF2C9AE),
     onMarkClay = Color(0xFF3A2114),
+    onLime = Color(0xFF0E332C),
 )
 
 private fun darkBrand() = BrandColors(
@@ -125,6 +128,7 @@ private fun darkBrand() = BrandColors(
     onMarkGreen = Color(0xFFD8ECC0),
     markClay = Color(0xFF4E3226),
     onMarkClay = Color(0xFFF4D4C1),
+    onLime = Color(0xFF042E26),
 )
 
 val LocalBrandColors = staticCompositionLocalOf { lightBrand() }

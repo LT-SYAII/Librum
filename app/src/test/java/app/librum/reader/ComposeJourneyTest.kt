@@ -69,7 +69,7 @@ class ComposeJourneyTest {
         ui.onNodeWithContentDescription("Bookmark this place").performClick()
         ui.waitUntil(30_000) { db.marks("tide", 0).singleOrNull()?.start == position.anchor }
         ui.onNodeWithContentDescription("Back to library").performClick()
-        text("Resume").performClick()
+        text("Continue").performClick()
         text("Page 2 of", substring = true).assertIsDisplayed()
         ui.onNodeWithContentDescription("Remove bookmark").assertIsDisplayed()
         assertEquals(position.anchor, db.book("tide").anchor)
@@ -108,8 +108,8 @@ class ComposeJourneyTest {
             it.mark("tide", 0, 0, 0, "The first line", null)
         }
         ui.activityRule.scenario.recreate()
-        ui.onNodeWithContentDescription("Use cover grid").assertIsDisplayed()
-        text("Resume").performClick()
+        assertTrue(ui.onAllNodesWithText("Librum Press").fetchSemanticsNodes().isNotEmpty())
+        text("Continue").performClick()
         text("Every morning at six", substring = true)
         val scrolling = ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
         fun scrollY() = scrolling.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
@@ -167,10 +167,10 @@ class ComposeJourneyTest {
         ui.activityRule.scenario.onActivity {
             it.activityResultRegistry.dispatchResult(request.requestCode, Activity.RESULT_OK, Intent().setData(uri))
         }
-        text("4 books")
+        text("Station draft")
         ui.onNodeWithContentDescription("Search books").performClick()
         ui.onNode(hasSetTextAction()).performTextInput("Station draft")
-        text("1 book").assertIsDisplayed()
+        ui.onAllNodesWithText("The Tide Ledger").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
         ui.onNodeWithContentDescription("Open Station draft").performClick()
         text("A clock with no hands.").assertIsDisplayed()
     }
@@ -178,7 +178,7 @@ class ComposeJourneyTest {
     @Test
     @Config(sdk = [26], qualifiers = "w840dp-h720dp-land-mdpi")
     fun opensTheBundledLibraryOnAnAndroidEightTablet() {
-        text("3 books").assertIsDisplayed()
+        assertTrue(ui.onAllNodesWithText("The Tide Ledger").fetchSemanticsNodes().isNotEmpty())
         text("Activity").performClick()
         text("Browse the library").performClick()
         text("Read").performClick()

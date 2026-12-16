@@ -5,6 +5,7 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import kotlin.math.roundToInt
 import app.librum.reader.Book
 
 /** Provided around the navigation host; null when there is nothing to hand a jacket over to. */
@@ -37,4 +38,11 @@ fun formatDuration(millis: Long): String {
         minutes < 60 -> "$minutes min"
         else -> "${minutes / 60} h ${minutes % 60} min"
     }
+}
+
+/** Minutes to the end of a book at the pace recorded so far, or null without enough history. */
+fun estimatedMinutesLeft(percent: Int, millis: Long): Int? {
+    if (percent <= 0 || percent >= 100 || millis <= 0) return null
+    val remaining = millis.toDouble() * (100 - percent) / percent
+    return maxOf(1, (remaining / 60_000).roundToInt())
 }

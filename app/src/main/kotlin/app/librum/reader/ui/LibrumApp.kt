@@ -17,22 +17,31 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarDuration
@@ -51,8 +60,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -70,6 +83,7 @@ import app.librum.reader.ui.library.LibraryScreen
 import app.librum.reader.ui.notebook.NotebookScreen
 import app.librum.reader.ui.reader.ReaderScreen
 import app.librum.reader.ui.stats.StatsScreen
+import app.librum.reader.ui.theme.LocalBrandColors
 import app.librum.reader.ui.theme.LibrumTheme
 import kotlinx.coroutines.launch
 
@@ -113,6 +127,7 @@ fun LibrumApp(store: LibraryStore, settings: AppSettings, reader: ReaderPreferen
     val marks by store.marks.collectAsStateWithLifecycle()
 
     LibrumTheme(wallpaperColors = wallpaper) {
+        val brand = LocalBrandColors.current
         val snackbar = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
         LaunchedEffect(store) {
@@ -139,14 +154,37 @@ fun LibrumApp(store: LibraryStore, settings: AppSettings, reader: ReaderPreferen
                         enter = expandHorizontally() + fadeIn(),
                         exit = shrinkHorizontally() + fadeOut(),
                     ) {
-                        NavigationRail {
+                        NavigationRail(containerColor = brand.navContainer) {
                             Spacer(Modifier.weight(1f))
                             Tabs.forEach { tab ->
+                                val selected = route == tab.route
                                 NavigationRailItem(
-                                    selected = route == tab.route,
+                                    selected = selected,
                                     onClick = { navController.openTab(tab.route) },
-                                    icon = { Icon(tab.icon, contentDescription = null) },
-                                    label = { Text(tab.label) },
+                                    icon = {
+                                        Box(
+                                            Modifier
+                                                .size(56.dp, 32.dp)
+                                                .background(if (selected) brand.lime else Color.Transparent, CircleShape),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(tab.icon, contentDescription = null, modifier = Modifier.size(24.dp))
+                                        }
+                                    },
+                                    label = {
+                                        Text(
+                                            tab.label,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, letterSpacing = 0.sp),
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        )
+                                    },
+                                    colors = NavigationRailItemDefaults.colors(
+                                        indicatorColor = Color.Transparent,
+                                        selectedIconColor = brand.onLime,
+                                        unselectedIconColor = brand.muted,
+                                        selectedTextColor = brand.ink,
+                                        unselectedTextColor = brand.muted,
+                                    ),
                                 )
                             }
                             Spacer(Modifier.weight(1f))
@@ -163,23 +201,51 @@ fun LibrumApp(store: LibraryStore, settings: AppSettings, reader: ReaderPreferen
                                 enter = slideInVertically { it } + fadeIn(),
                                 exit = slideOutVertically { it } + fadeOut(),
                             ) {
-                                NavigationBar {
-                                    Tabs.forEach { tab ->
-                                        NavigationBarItem(
-                                            selected = route == tab.route,
-                                            onClick = { navController.openTab(tab.route) },
-                                            icon = {
-                                                val count = if (tab.route == "notebook") marks.size else 0
-                                                if (count > 0) {
-                                                    BadgedBox(badge = { Badge { Text(count.coerceAtMost(99).toString()) } }) {
-                                                        Icon(tab.icon, contentDescription = null)
+                                Column(Modifier.background(brand.navContainer)) {
+                                    HorizontalDivider(thickness = 1.dp, color = brand.navLine)
+                                    NavigationBar(
+                                        containerColor = brand.navContainer,
+                                        tonalElevation = 0.dp,
+                                        modifier = Modifier.height(76.dp),
+                                    ) {
+                                        Tabs.forEach { tab ->
+                                            val selected = route == tab.route
+                                            NavigationBarItem(
+                                                selected = selected,
+                                                onClick = { navController.openTab(tab.route) },
+                                                icon = {
+                                                    val count = if (tab.route == "notebook") marks.size else 0
+                                                    Box(
+                                                        Modifier
+                                                            .size(56.dp, 32.dp)
+                                                            .background(if (selected) brand.lime else Color.Transparent, CircleShape),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        if (count > 0) {
+                                                            BadgedBox(badge = { Badge { Text(count.coerceAtMost(99).toString()) } }) {
+                                                                Icon(tab.icon, contentDescription = null, modifier = Modifier.size(24.dp))
+                                                            }
+                                                        } else {
+                                                            Icon(tab.icon, contentDescription = null, modifier = Modifier.size(24.dp))
+                                                        }
                                                     }
-                                                } else {
-                                                    Icon(tab.icon, contentDescription = null)
-                                                }
-                                            },
-                                            label = { Text(tab.label) },
-                                        )
+                                                },
+                                                label = {
+                                                    Text(
+                                                        tab.label,
+                                                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, letterSpacing = 0.sp),
+                                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                                    )
+                                                },
+                                                colors = NavigationBarItemDefaults.colors(
+                                                    indicatorColor = Color.Transparent,
+                                                    selectedIconColor = brand.onLime,
+                                                    unselectedIconColor = brand.muted,
+                                                    selectedTextColor = brand.ink,
+                                                    unselectedTextColor = brand.muted,
+                                                ),
+                                            )
+                                        }
                                     }
                                 }
                             }
