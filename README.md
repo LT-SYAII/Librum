@@ -52,6 +52,7 @@ The implementation, book jackets, launcher icon, and bundled stories were create
 ## Credits
 
 - [Kotlin](https://kotlinlang.org), [Jetpack Compose](https://developer.android.com/jetpack/compose), [Material 3](https://m3.material.io), and the AndroidX libraries by Google and the Kotlin contributors (Apache License 2.0).
+- [Literata](https://github.com/googlefonts/literata) by the Literata Project Authors for titles and reading text (SIL Open Font License 1.1, see `licenses/Literata-OFL.txt`).
 - [jsoup](https://jsoup.org) by Jonathan Hedley for HTML parsing (MIT License), used by the EPUB importer and the optional Google Translate page.
 - [ML Kit Translation](https://developers.google.com/ml-kit/language/translation) by Google for on-device translation, subject to Google's ML Kit terms.
 - Google Translate's mobile web page for the optional online translation, subject to Google's Terms of Service.

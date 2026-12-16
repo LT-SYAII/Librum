@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+
 package app.librum.reader.ui.theme
 
 import android.os.Build
@@ -16,10 +18,24 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.librum.reader.R
+
+/**
+ * Literata carries titles and reading text; the system sans carries the controls. The variable
+ * font is pinned to a weight per entry so Medium and SemiBold render as real instances.
+ */
+val Literata = FontFamily(
+    Font(R.font.literata, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.literata, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    Font(R.font.literata, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+    Font(R.font.literata, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+)
 
 /** Colours that belong to Librum rather than to a Material role: jackets, shelves, notes. */
 data class BrandColors(
@@ -33,11 +49,85 @@ data class BrandColors(
     val onDesk: Color,
     val deskAccent: Color,
     val onDeskAccent: Color,
+    /** Body text on app surfaces. */
+    val ink: Color,
+    /** Secondary text and meta lines. */
+    val muted: Color,
+    val navContainer: Color,
+    val navLine: Color,
+    val chipOutline: Color,
+    /** Soft card fill, one step above the page. */
+    val cardSurface: Color,
+    val progressTrack: Color,
+    val progressFill: Color,
+    /** Small caps label on the Pine reading desk. */
+    val deskLabel: Color,
+    val deskMeta: Color,
+    val markYellow: Color,
+    val onMarkYellow: Color,
+    val markGreen: Color,
+    val onMarkGreen: Color,
+    val markClay: Color,
+    val onMarkClay: Color,
 )
 
-val LocalBrandColors = staticCompositionLocalOf {
-    BrandColors(Pine, Lime, Paper, Terracotta, Moon, Pine, Paper, Lime, Pine)
-}
+private fun lightBrand() = BrandColors(
+    pine = Pine,
+    lime = Lime,
+    paper = Paper,
+    terracotta = Terracotta,
+    moon = Moon,
+    desk = Pine,
+    onDesk = Paper,
+    deskAccent = Lime,
+    onDeskAccent = Pine,
+    ink = Color(0xFF1C302B),
+    muted = Color(0xFF576960),
+    navContainer = Color(0xFFEEF1EA),
+    navLine = Color(0xFFDDE3DA),
+    chipOutline = Color(0xFFB9C2B9),
+    cardSurface = Color(0xFFEBEFE8),
+    progressTrack = Color(0xFFDAE0D6),
+    progressFill = Color(0xFF1F5D4F),
+    deskLabel = Color(0xFFC9DFB0),
+    deskMeta = Color(0xFFCFE0D5),
+    markYellow = Color(0xFFE8D88D),
+    onMarkYellow = Color(0xFF352F1D),
+    markGreen = Color(0xFFCFE3AE),
+    onMarkGreen = Color(0xFF26331C),
+    markClay = Color(0xFFF2C9AE),
+    onMarkClay = Color(0xFF3A2114),
+)
+
+private fun darkBrand() = BrandColors(
+    pine = Color(0xFF9FD0B4),
+    lime = Color(0xFF1F5A4B),
+    paper = Color(0xFF111513),
+    terracotta = Color(0xFFFFB590),
+    moon = Color(0xFF0E332C),
+    desk = Color(0xFF17211D),
+    onDesk = Color(0xFFE1E3DE),
+    deskAccent = Color(0xFF9FD0B4),
+    onDeskAccent = Color(0xFF042E26),
+    ink = Color(0xFFE1E3DE),
+    muted = Color(0xFFAFC0B7),
+    navContainer = Color(0xFF191D1B),
+    navLine = Color(0xFF2A302D),
+    chipOutline = Color(0xFF4A544E),
+    cardSurface = Color(0xFF1D2120),
+    progressTrack = Color(0xFF33403A),
+    progressFill = Color(0xFF9FD0B4),
+    deskLabel = Color(0xFFC9DFB0),
+    deskMeta = Color(0xFFCFE0D5),
+    markYellow = Color(0xFF4A421F),
+    onMarkYellow = Color(0xFFF2E6B8),
+    markGreen = Color(0xFF33472A),
+    onMarkGreen = Color(0xFFD8ECC0),
+    markClay = Color(0xFF4E3226),
+    onMarkClay = Color(0xFFF4D4C1),
+)
+
+val LocalBrandColors = staticCompositionLocalOf { lightBrand() }
 
 val Pine = Color(0xFF16473F)
 val PineDeep = Color(0xFF0E332C)
@@ -120,20 +210,20 @@ private val DarkScheme: ColorScheme = darkColorScheme(
     surfaceContainerHighest = Color(0xFF333735),
 )
 
-/** Serif carries reading and titles; the default sans carries everything you operate. */
+/** Literata carries reading and titles; the default sans carries everything you operate. */
 val LibrumTypography = Typography(
-    displaySmall = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Normal, fontSize = 40.sp, lineHeight = 46.sp, letterSpacing = (-0.5).sp),
-    headlineMedium = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Normal, fontSize = 28.sp, lineHeight = 36.sp),
-    headlineSmall = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Normal, fontSize = 24.sp, lineHeight = 32.sp),
-    titleLarge = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Normal, fontSize = 21.sp, lineHeight = 28.sp),
+    displaySmall = TextStyle(fontFamily = Literata, fontWeight = FontWeight.Normal, fontSize = 34.sp, lineHeight = 40.sp, letterSpacing = (-0.5).sp),
+    headlineMedium = TextStyle(fontFamily = Literata, fontWeight = FontWeight.Normal, fontSize = 28.sp, lineHeight = 36.sp),
+    headlineSmall = TextStyle(fontFamily = Literata, fontWeight = FontWeight.Normal, fontSize = 24.sp, lineHeight = 32.sp),
+    titleLarge = TextStyle(fontFamily = Literata, fontWeight = FontWeight.Normal, fontSize = 21.sp, lineHeight = 28.sp),
     titleMedium = TextStyle(fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.1.sp),
     titleSmall = TextStyle(fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp),
     bodyLarge = TextStyle(fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.3.sp),
     bodyMedium = TextStyle(fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.2.sp),
     bodySmall = TextStyle(fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.3.sp),
     labelLarge = TextStyle(fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp),
-    labelMedium = TextStyle(fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.4.sp),
-    labelSmall = TextStyle(fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.4.sp),
+    labelMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 1.0.sp),
+    labelSmall = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.9.sp),
 )
 
 val LibrumShapes = Shapes(
@@ -144,21 +234,7 @@ val LibrumShapes = Shapes(
     extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(30.dp),
 )
 
-private fun brand(dark: Boolean) = if (dark) {
-    BrandColors(
-        pine = Color(0xFF9FD0B4),
-        lime = Color(0xFF1F5A4B),
-        paper = Color(0xFF111513),
-        terracotta = Color(0xFFFFB590),
-        moon = Color(0xFF0E332C),
-        desk = Color(0xFF17211D),
-        onDesk = Color(0xFFE1E3DE),
-        deskAccent = Color(0xFF9FD0B4),
-        onDeskAccent = Color(0xFF042E26),
-    )
-} else {
-    BrandColors(Pine, Lime, Paper, Terracotta, Moon, Pine, Paper, Lime, Pine)
-}
+private fun brand(dark: Boolean) = if (dark) darkBrand() else lightBrand()
 
 @Composable
 fun LibrumTheme(
