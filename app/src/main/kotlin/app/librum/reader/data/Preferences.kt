@@ -70,12 +70,12 @@ class AppSettings(context: Context) {
 data class ReaderSettings(
     val palette: Int = Palette.DEVICE,
     val face: Int = Face.SERIF,
-    val size: Int = 20,
+    val size: Int = 17,
     val spacing: Int = Spacing.BOOK,
     val flow: Int = Flow.SCROLL,
     val zoom: Int = 0,
     val margin: Int = Margin.NORMAL,
-    val justify: Boolean = false,
+    val justify: Boolean = true,
     val hyphenate: Boolean = true,
     val spread: Boolean = true,
     val brightness: Float = -1f,
@@ -89,11 +89,13 @@ object Palette {
     const val PAPER = 1
     const val SEPIA = 2
     const val NIGHT = 3
-    val ALL = listOf(DEVICE, PAPER, SEPIA, NIGHT)
+    const val BLACK = 4
+    val ALL = listOf(DEVICE, PAPER, SEPIA, NIGHT, BLACK)
     fun label(palette: Int) = when (palette) {
         PAPER -> "Paper"
         SEPIA -> "Sepia"
         NIGHT -> "Night"
+        BLACK -> "Black"
         else -> "Match device"
     }
 }
@@ -123,9 +125,9 @@ object Spacing {
 
     /** Line height as a multiple of the type size. */
     fun leading(spacing: Int) = when (spacing) {
-        COMPACT -> 1.18f
-        OPEN -> 1.62f
-        else -> 1.38f
+        COMPACT -> 1.45f
+        OPEN -> 1.95f
+        else -> 1.7f
     }
 }
 
@@ -146,9 +148,9 @@ object Margin {
         else -> "Normal"
     }
     fun dp(margin: Int) = when (margin) {
-        NARROW -> 10
-        WIDE -> 36
-        else -> 20
+        NARROW -> 20
+        WIDE -> 44
+        else -> 30
     }
 }
 
@@ -216,5 +218,6 @@ fun readerColors(palette: Int, systemDark: Boolean): ReaderColors = when (palett
     Palette.PAPER -> ReaderColors(Color(0xFFF7F8F3), Color(0xFF1C302B), Color(0xFF576960), Color(0xFFCED8CF), Color(0xFF16473F), Color(0xFFE8D88D), Color(0xFF352F1D))
     Palette.SEPIA -> ReaderColors(Color(0xFFF2E4C6), Color(0xFF453525), Color(0xFF685740), Color(0xFFD1BD98), Color(0xFF6B4A2F), Color(0xFFE2B77A), Color(0xFF3A2A14))
     Palette.NIGHT -> ReaderColors(Color(0xFF121917), Color(0xFFE2E8DD), Color(0xFFAFC6B8), Color(0xFF3A4B43), Color(0xFFD7E9BB), Color(0xFF5B5A2C), Color(0xFFF2F3DC))
+    Palette.BLACK -> ReaderColors(Color(0xFF000000), Color(0xFFD9DED6), Color(0xFF98A79E), Color(0xFF26302B), Color(0xFFD7E9BB), Color(0xFF5B5A2C), Color(0xFFF2F3DC))
     else -> if (systemDark) readerColors(Palette.NIGHT, true) else readerColors(Palette.PAPER, false)
 }

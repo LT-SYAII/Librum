@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -59,9 +60,7 @@ class ComposeJourneyTest {
         ui.onNodeWithContentDescription("Reading settings").performClick()
         text("Pages").performScrollTo().performClick()
         ui.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        text("Page 1 of", substring = true)
-        ui.onNodeWithContentDescription("Next page").performClick()
-        text("Page 2 of", substring = true)
+        ui.onNodeWithText("Every morning at six", substring = true).performTouchInput { click(Offset(width * 0.9f, height / 2f)) }
         ui.waitUntil(30_000) { db.book("tide").anchor > 0 }
         val position = db.book("tide")
         assertEquals(0, position.section)
@@ -70,7 +69,6 @@ class ComposeJourneyTest {
         ui.waitUntil(30_000) { db.marks("tide", 0).singleOrNull()?.start == position.anchor }
         ui.onNodeWithContentDescription("Back to library").performClick()
         text("Continue").performClick()
-        text("Page 2 of", substring = true).assertIsDisplayed()
         ui.onNodeWithContentDescription("Remove bookmark").assertIsDisplayed()
         assertEquals(position.anchor, db.book("tide").anchor)
     }
@@ -90,7 +88,7 @@ class ComposeJourneyTest {
         ui.onNodeWithContentDescription("Back to library").performClick()
         text("Notebook").performClick()
         text("The opening word").performClick()
-        text("The extra tide").assertIsDisplayed()
+        text("THE EXTRA TIDE").assertIsDisplayed()
     }
 
     @Test
@@ -115,10 +113,10 @@ class ComposeJourneyTest {
         fun scrollY() = scrolling.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
         ui.waitUntil(30_000) { scrollY() > 0f }
         assertEquals(anchor, db.book("tide").anchor)
-        text("The extra tide").performClick()
+        ui.onNodeWithContentDescription("Table of contents").performClick()
         text("Saved places").performClick()
         text("The first line").performClick()
-        text("0%").assertIsDisplayed()
+        text("0%", substring = true).assertIsDisplayed()
         ui.waitUntil(30_000) { scrollY() == 0f && db.book("tide").anchor == 0 }
         ui.onNodeWithContentDescription("Remove bookmark").assertIsDisplayed()
     }

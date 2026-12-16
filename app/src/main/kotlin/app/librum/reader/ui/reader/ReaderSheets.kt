@@ -251,6 +251,7 @@ private fun Swatch(palette: Int) {
             Palette.PAPER -> drawCircle(readerColors(Palette.PAPER, false).background)
             Palette.SEPIA -> drawCircle(readerColors(Palette.SEPIA, false).background)
             Palette.NIGHT -> drawCircle(readerColors(Palette.NIGHT, false).background)
+            Palette.BLACK -> drawCircle(readerColors(Palette.BLACK, false).background)
             else -> {
                 drawRect(readerColors(Palette.PAPER, false).background)
                 drawRect(

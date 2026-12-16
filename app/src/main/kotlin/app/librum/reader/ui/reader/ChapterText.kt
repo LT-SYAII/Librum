@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.Modifier
@@ -25,15 +26,18 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import app.librum.reader.BookFiles
 import app.librum.reader.data.Face
 import app.librum.reader.data.ReaderColors
 import app.librum.reader.data.ReaderSettings
 import app.librum.reader.data.Spacing
+import app.librum.reader.ui.theme.Literata
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -44,8 +48,8 @@ import kotlin.math.roundToInt
 const val Picture = '\uFFFC'
 
 /** Highlight inks offered in the reader, in the order saved in the database. */
-val HighlightInks = listOf(Color(0xFFE8D88D), Color(0xFFBFD8B8), Color(0xFFE6B5AC))
-val HighlightNames = listOf("Ochre", "Sage", "Rose")
+val HighlightInks = listOf(Color(0xFFE8D88D), Color(0xFFCFE3AE), Color(0xFFF2C9AE))
+val HighlightNames = listOf("Ochre", "Sage", "Clay")
 
 /** A saved passage and the colour it was marked with. */
 class Passage(val range: IntRange, val color: Color)
@@ -69,7 +73,7 @@ fun readerTextStyle(settings: ReaderSettings, colors: ReaderColors): TextStyle =
     fontFamily = customFontFamily(settings.customFont) ?: when (settings.face) {
         Face.SANS -> FontFamily.SansSerif
         Face.MONO -> FontFamily.Monospace
-        else -> FontFamily.Serif
+        else -> Literata
     },
     fontWeight = FontWeight.Normal,
     fontStyle = FontStyle.Normal,
@@ -98,7 +102,8 @@ class ReadingText(
 
 /**
  * Builds the text for [range] of [body]. Illustrations never exceed [maxHeightPx], so each one
- * fits on a page of its own.
+ * fits on a page of its own. [indent] indents the first line of every paragraph without moving
+ * any character, so anchors and highlights keep their offsets.
  */
 fun readingText(
     body: ChapterBody,
@@ -108,6 +113,7 @@ fun readingText(
     maxWidthPx: Int,
     maxHeightPx: Float,
     colors: ReaderColors,
+    indent: TextUnit = 0.sp,
 ): ReadingText {
     val base = range.first
     val text = body.plain.substring(base, range.last + 1)
@@ -133,6 +139,18 @@ fun readingText(
                 )
             } else {
                 append(text[index])
+            }
+        }
+        if (indent.value > 0f) {
+            var start = 0
+            while (start < text.length) {
+                var end = text.indexOf('\n', start)
+                if (end < 0) end = text.length
+                val beginsParagraph = start > 0 || base == 0 || body.plain[base - 1] == '\n'
+                if (beginsParagraph && text.substring(start, end).any { !it.isWhitespace() }) {
+                    addStyle(ParagraphStyle(textIndent = TextIndent(firstLine = indent)), start, end)
+                }
+                start = end + 1
             }
         }
         highlights.forEach { saved ->

@@ -75,10 +75,12 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -93,6 +95,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -107,6 +110,7 @@ import app.librum.reader.Library
 import app.librum.reader.data.Flow
 import app.librum.reader.data.LibraryStore
 import app.librum.reader.data.Margin
+import app.librum.reader.data.Palette
 import app.librum.reader.data.ReaderPreferences
 import app.librum.reader.data.readerColors
 import app.librum.reader.ui.library.Jacket
@@ -115,6 +119,7 @@ import app.librum.reader.ui.LibrumIcons
 import app.librum.reader.ui.location
 import app.librum.reader.ui.sharedJacket
 import app.librum.reader.ui.theme.LocalBrandColors
+import app.librum.reader.ui.theme.Literata
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -203,7 +208,6 @@ fun ReaderScreen(
     var jumpRequest by remember { mutableIntStateOf(0) }
     var areaWidth by remember { mutableIntStateOf(0) }
     var areaHeight by remember { mutableIntStateOf(0) }
-    var scrub by remember { mutableStateOf<Float?>(null) }
     val selection = remember(section, paged, areaWidth, areaHeight, settings) { SelectionState() }
     val scroll = rememberScrollState()
     val list = rememberLazyListState()
@@ -258,6 +262,7 @@ fun ReaderScreen(
     }
 
     val style = readerTextStyle(settings, colors)
+    val paragraphIndent = (settings.size * 1.4f).sp
     val speaking = readAloud.speaking
     val highlights = remember(allMarks, section, speaking) {
         allMarks.filter { it.book == bookId && it.section == section && !it.bookmark() }
@@ -266,7 +271,7 @@ fun ReaderScreen(
     }
     val chapter = body.takeIf { loadedSection == section && areaWidth > 0 && areaHeight > 0 }
     val scrollText = remember(chapter, highlights, areaWidth, areaHeight, density, colors) {
-        chapter?.let { readingText(it, it.plain.indices, highlights, density, areaWidth, areaHeight.toFloat(), colors) }
+        chapter?.let { readingText(it, it.plain.indices, highlights, density, areaWidth, areaHeight.toFloat(), colors, indent = paragraphIndent) }
     }
     var scrollLayout by remember(scrollText, style, paged) { mutableStateOf<TextLayoutResult?>(null) }
     var pages by remember(scrollText, style, paged, layoutDirection) { mutableStateOf<List<IntRange>>(emptyList()) }
@@ -563,69 +568,92 @@ fun ReaderScreen(
                     .padding(
                         start = Margin.dp(settings.margin).dp,
                         end = Margin.dp(settings.margin).dp,
-                        top = if (chrome) 64.dp else 12.dp,
-                        bottom = if (chrome) 80.dp else 12.dp,
-                    )
-                    .onSizeChanged {
-                        areaWidth = it.width
-                        areaHeight = it.height
-                    },
+                        top = if (chrome) 60.dp else 12.dp,
+                        bottom = if (chrome) 132.dp else 44.dp,
+                    ),
             ) {
-                val text = scrollText
-                val loaded = chapter
-                when {
-                    pdf && areaWidth > 0 && areaHeight > 0 -> key(attempt) { PdfBook(
-                        book = current,
-                        directory = store.directory(current.id),
-                        zoom = settings.zoom,
-                        spread = settings.spread && areaWidth >= with(density) { 560.dp.roundToPx() },
-                        pageWidth = areaWidth,
-                        viewportHeight = areaHeight,
-                        state = list,
-                        onTap = { x, width -> tap(x, width) },
-                        onMeasured = { page, height -> pdfHeights[page] = height },
-                        onError = { error = it },
-                    ) }
-                    paged && text != null && loaded != null -> HorizontalPager(
-                        state = pager,
-                        modifier = Modifier.fillMaxSize(),
-                        beyondViewportPageCount = 1,
-                        userScrollEnabled = !selection.active,
-                        key = { it },
-                    ) { page ->
-                        val leaf = leaves.getOrNull(page) ?: return@HorizontalPager
-                        Row(Modifier.fillMaxSize()) {
-                            leaf.forEach { range ->
-                                val pageText = remember(loaded, range, highlights, pageWidth, areaHeight, density, colors) {
-                                    readingText(loaded, range, highlights, density, pageWidth, areaHeight.toFloat(), colors)
-                                }
-                                Box(Modifier.weight(1f)) {
-                                    SelectableText(
-                                        text = pageText,
-                                        style = style,
-                                        selection = if (leaf.size == 1 && page == pager.currentPage) selection else remember(range) { SelectionState() },
-                                        accent = accent,
-                                        ink = ink,
-                                        paper = paper,
-                                        onTap = { x, width -> tap(x, width) },
-                                        onAction = { act(it, range.first) },
-                                    )
+                Column(Modifier.fillMaxSize()) {
+                    if (!pdf && loadedSection == section && chapterTitle.isNotEmpty()) {
+                        BasicText(
+                            text = chapterTitle.uppercase(),
+                            style = TextStyle(
+                                color = colors.quiet,
+                                fontFamily = Literata,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                letterSpacing = 1.82.sp,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(bottom = 12.dp),
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .onSizeChanged {
+                                areaWidth = it.width
+                                areaHeight = it.height
+                            },
+                    ) {
+                        val text = scrollText
+                        val loaded = chapter
+                        when {
+                            pdf && areaWidth > 0 && areaHeight > 0 -> key(attempt) { PdfBook(
+                                book = current,
+                                directory = store.directory(current.id),
+                                zoom = settings.zoom,
+                                spread = settings.spread && areaWidth >= with(density) { 560.dp.roundToPx() },
+                                pageWidth = areaWidth,
+                                viewportHeight = areaHeight,
+                                state = list,
+                                onTap = { x, width -> tap(x, width) },
+                                onMeasured = { page, height -> pdfHeights[page] = height },
+                                onError = { error = it },
+                            ) }
+                            paged && text != null && loaded != null -> HorizontalPager(
+                                state = pager,
+                                modifier = Modifier.fillMaxSize(),
+                                beyondViewportPageCount = 1,
+                                userScrollEnabled = !selection.active,
+                                key = { it },
+                            ) { page ->
+                                val leaf = leaves.getOrNull(page) ?: return@HorizontalPager
+                                Row(Modifier.fillMaxSize()) {
+                                    leaf.forEach { range ->
+                                        val pageText = remember(loaded, range, highlights, pageWidth, areaHeight, density, colors) {
+                                            readingText(loaded, range, highlights, density, pageWidth, areaHeight.toFloat(), colors, indent = paragraphIndent)
+                                        }
+                                        Box(Modifier.weight(1f)) {
+                                            SelectableText(
+                                                text = pageText,
+                                                style = style,
+                                                selection = if (leaf.size == 1 && page == pager.currentPage) selection else remember(range) { SelectionState() },
+                                                accent = accent,
+                                                ink = ink,
+                                                paper = paper,
+                                                onTap = { x, width -> tap(x, width) },
+                                                onAction = { act(it, range.first) },
+                                            )
+                                        }
+                                    }
                                 }
                             }
+                            text != null && loaded != null -> Box(Modifier.fillMaxSize().verticalScroll(scroll)) {
+                                SelectableText(
+                                    text = text,
+                                    style = style,
+                                    selection = selection,
+                                    accent = accent,
+                                    ink = ink,
+                                    paper = paper,
+                                    onLayout = { scrollLayout = it },
+                                    onTap = { x, width -> tap(x, width) },
+                                    onAction = { act(it, 0) },
+                                )
+                            }
                         }
-                    }
-                    text != null && loaded != null -> Box(Modifier.fillMaxSize().verticalScroll(scroll)) {
-                        SelectableText(
-                            text = text,
-                            style = style,
-                            selection = selection,
-                            accent = accent,
-                            ink = ink,
-                            paper = paper,
-                            onLayout = { scrollLayout = it },
-                            onTap = { x, width -> tap(x, width) },
-                            onAction = { act(it, 0) },
-                        )
                     }
                 }
             }
@@ -639,71 +667,48 @@ fun ReaderScreen(
         ) {
             ReaderTopBar(
                 book = current,
-                chapter = if (pdf) current.location(index) else chapterTitle.ifEmpty { "Opening…" },
-                progress = progress,
+                section = index,
+                pdf = pdf,
                 saved = saved,
                 paper = paper,
                 ink = ink,
                 quiet = colors.quiet,
-                accent = accent,
                 mark = brand.terracotta,
                 travelKey = travelKey,
                 visibility = visibility,
                 onBack = onBack,
                 onBookmark = { toggleBookmark() },
-                onSearch = if (pdf) null else ({ sheet = "search" }),
                 onContents = { sheet = "contents" },
-                onSettings = { sheet = "settings" },
             )
         }
-        AnimatedVisibility(
-            visible = chrome,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut(),
-        ) {
-            val target = scrub?.let { (it * count).toInt().coerceIn(0, last) }
-            val preview = target?.let { at ->
-                if (pdf) "Page ${at + 1}" else "Chapter ${at + 1}" + titles.getOrNull(at)?.let { ": $it" }.orEmpty()
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+            AnimatedVisibility(
+                visible = chrome,
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut(),
+            ) {
+                ReaderControls(
+                    container = if (settings.palette == Palette.BLACK) Color(0xFF111513) else brand.cardSurface,
+                    content = if (settings.palette == Palette.BLACK) colors.ink else brand.ink,
+                    speaking = readAloud.playing,
+                    onContents = { sheet = "contents" },
+                    onSettings = { sheet = "settings" },
+                    onReadAloud = { chapter?.plain?.let { plain -> readAloud.toggle(anchor, plain) } },
+                    onPlaces = { sheet = "places" },
+                )
             }
-            ReaderBottomBar(
-                progress = scrub ?: progress,
-                label = (preview ?: when {
-                    pdf -> "Page ${index + 1} of $count"
-                    paged && leaves.isEmpty() -> "Laying out pages…"
-                    paged -> {
-                        val leaf = leaves.getOrNull(pager.settledPage)
-                        val first = leaf?.firstOrNull()?.let { pages.indexOf(it) + 1 } ?: 1
-                        val last = leaf?.lastOrNull()?.let { pages.indexOf(it) + 1 } ?: first
-                        (if (last > first) "Pages $first–$last" else "Page $first") +
-                            " of ${pages.size}, chapter ${index + 1} of $count"
-                    }
-                    else -> current.location(index)
-                }) + (minutesLeft(current, byBook[current.id] ?: 0L)?.let { " · ~$it min left" } ?: ""),
+            ReaderFooter(
+                progress = progress,
                 percent = (progress * 100).toInt().coerceAtMost(99),
-                canPrevious = when {
-                    pdf -> index > 0
-                    paged -> pager.settledPage > 0 || section > 0
-                    else -> scroll.value > 2 || section > 0
+                left = buildString {
+                    append((progress * 100).toInt().coerceAtMost(99)).append('%')
+                    minutesLeft(current, byBook[current.id] ?: 0L)?.let { append(" · ").append(it).append(" min left") }
                 },
-                canNext = if (pdf) section >= 0 else if (paged) leaves.isNotEmpty() else scrollLayout != null,
+                right = if (pdf) "Page ${index + 1} of $count" else "Chapter ${index + 1} of $count",
                 paper = paper,
-                ink = ink,
                 quiet = colors.quiet,
                 accent = accent,
-                onScrub = { scrub = it },
-                onScrubDone = {
-                    val value = scrub
-                    scrub = null
-                    if (value != null) {
-                        val at = (value * count).toInt().coerceIn(0, last)
-                        if (at != index) jump(at, 0)
-                    }
-                },
-                onPrevious = { turn(-1) },
-                onNext = { turn(1) },
-                speak = chapter?.plain?.let { plain -> { readAloud.toggle(anchor, plain) } },
-                speaking = readAloud.playing,
+                track = colors.line,
             )
         }
 
@@ -802,21 +807,18 @@ internal fun bookProgress(section: Int, anchor: Int, extent: Int, sections: Int)
 @Composable
 private fun ReaderTopBar(
     book: Book,
-    chapter: String,
-    progress: Float,
+    section: Int,
+    pdf: Boolean,
     saved: Boolean,
     paper: Color,
     ink: Color,
     quiet: Color,
-    accent: Color,
     mark: Color,
     travelKey: String,
     visibility: AnimatedVisibilityScope?,
     onBack: () -> Unit,
     onBookmark: () -> Unit,
-    onSearch: (() -> Unit)?,
     onContents: () -> Unit,
-    onSettings: () -> Unit,
 ) {
     // The bookmark lands with a bounce whenever this page becomes a saved place.
     val bounce = remember { Animatable(1f) }
@@ -827,136 +829,134 @@ private fun ReaderTopBar(
         }
     }
     val travelling = if (travelKey.isNotEmpty()) Modifier.sharedJacket(travelKey, visibility) else Modifier
-    Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).background(paper.copy(alpha = 0.96f))) {
-        Row(
-            Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) { Icon(LibrumIcons.ArrowLeft, contentDescription = "Back to library", tint = ink) }
-            Jacket(book, Modifier.width(26.dp).then(travelling))
-            Spacer(Modifier.width(12.dp))
-            Column(
-                Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClickLabel = "Open table of contents", onClick = onContents)
-                    .padding(vertical = 6.dp),
-            ) {
-                BasicText(
-                    text = book.title,
-                    style = TextStyle(color = ink, fontSize = 16.sp, lineHeight = 20.sp, fontFamily = FontFamily.Serif),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                BasicText(
-                    text = chapter,
-                    style = TextStyle(color = quiet, fontSize = 12.sp, lineHeight = 16.sp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            IconButton(
-                onClick = onBookmark,
-                modifier = Modifier.graphicsLayer {
-                    scaleX = bounce.value
-                    scaleY = bounce.value
-                },
-            ) {
-                Icon(
-                    if (saved) LibrumIcons.BookmarkFilled else LibrumIcons.Bookmark,
-                    contentDescription = if (saved) "Remove bookmark" else "Bookmark this place",
-                    tint = if (saved) mark else ink,
-                )
-            }
-            if (onSearch != null) {
-                IconButton(onClick = onSearch) { Icon(LibrumIcons.Search, contentDescription = "Search in book", tint = ink) }
-            }
-            IconButton(onClick = onSettings) { Icon(LibrumIcons.Type, contentDescription = "Reading settings", tint = ink) }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .background(paper.copy(alpha = 0.96f))
+            .height(56.dp)
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
+            Icon(LibrumIcons.ArrowLeft, contentDescription = "Back to library", tint = ink, modifier = Modifier.size(22.dp))
         }
-        LinearProgressIndicator(
-            progress = { progress },
-            modifier = Modifier.fillMaxWidth().height(3.dp),
-            color = accent,
-            trackColor = quiet.copy(alpha = 0.2f),
-            drawStopIndicator = {},
+        Jacket(book, Modifier.width(24.dp).then(travelling))
+        Spacer(Modifier.width(10.dp))
+        BasicText(
+            text = book.title + " · " + if (pdf) "Page ${section + 1}" else "Chapter ${section + 1}",
+            style = TextStyle(color = quiet, fontSize = 13.sp, lineHeight = 18.sp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClickLabel = "Open table of contents", onClick = onContents)
+                .padding(vertical = 6.dp),
         )
+        IconButton(
+            onClick = onBookmark,
+            modifier = Modifier.size(44.dp).graphicsLayer {
+                scaleX = bounce.value
+                scaleY = bounce.value
+            },
+        ) {
+            Icon(
+                if (saved) LibrumIcons.BookmarkFilled else LibrumIcons.Bookmark,
+                contentDescription = if (saved) "Remove bookmark" else "Bookmark this place",
+                tint = if (saved) mark else ink,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+    }
+}
+
+/** The floating pill of reading tools, shown with the rest of the chrome. */
+@Composable
+private fun ReaderControls(
+    container: Color,
+    content: Color,
+    speaking: Boolean,
+    onContents: () -> Unit,
+    onSettings: () -> Unit,
+    onReadAloud: () -> Unit,
+    onPlaces: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .height(64.dp)
+            .shadow(8.dp, CircleShape)
+            .clip(CircleShape)
+            .background(container),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ControlButton(LibrumIcons.Contents, "Table of contents", content, onContents)
+        Box(
+            Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onSettings),
+            contentAlignment = Alignment.Center,
+        ) {
+            BasicText(
+                "Aa",
+                style = TextStyle(color = content, fontFamily = Literata, fontWeight = FontWeight.SemiBold, fontSize = 19.sp),
+            )
+        }
+        ControlButton(
+            if (speaking) LibrumIcons.Pause else LibrumIcons.Speaker,
+            if (speaking) "Pause reading aloud" else "Read aloud",
+            content,
+            onReadAloud,
+        )
+        ControlButton(LibrumIcons.Bookmark, "Saved places", content, onPlaces)
     }
 }
 
 @Composable
-private fun ReaderBottomBar(
+private fun ControlButton(icon: ImageVector, description: String, tint: Color, onClick: () -> Unit) {
+    Box(
+        Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(22.dp))
+    }
+}
+
+/** The quiet progress line that stays under the text even when the chrome is gone. */
+@Composable
+private fun ReaderFooter(
     progress: Float,
-    label: String,
     percent: Int,
-    canPrevious: Boolean,
-    canNext: Boolean,
+    left: String,
+    right: String,
     paper: Color,
-    ink: Color,
     quiet: Color,
     accent: Color,
-    onScrub: (Float) -> Unit,
-    onScrubDone: () -> Unit,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
-    speak: (() -> Unit)?,
-    speaking: Boolean,
+    track: Color,
 ) {
     val caption = TextStyle(color = quiet, fontSize = 12.sp, lineHeight = 16.sp)
-    val sliderColors = SliderDefaults.colors(
-        thumbColor = accent,
-        activeTrackColor = accent,
-        inactiveTrackColor = quiet.copy(alpha = 0.25f),
-    )
-    Column(Modifier.fillMaxWidth().background(paper.copy(alpha = 0.96f))) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(paper.copy(alpha = 0.96f))
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+    ) {
+        LinearProgressIndicator(
+            progress = { progress },
+            modifier = Modifier.fillMaxWidth().height(3.dp),
+            color = accent,
+            trackColor = track,
+            drawStopIndicator = {},
+        )
         Row(
-            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            Modifier.fillMaxWidth().padding(top = 5.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            IconButton(onClick = onPrevious, enabled = canPrevious) {
-                Icon(LibrumIcons.ChevronLeft, contentDescription = "Previous page", tint = if (canPrevious) ink else quiet)
-            }
-            if (speak != null) {
-                IconButton(onClick = speak) {
-                    Icon(
-                        if (speaking) LibrumIcons.Pause else LibrumIcons.Speaker,
-                        contentDescription = if (speaking) "Pause reading aloud" else "Read aloud",
-                        tint = ink,
-                    )
-                }
-            }
-            Column(Modifier.weight(1f)) {
-                Slider(
-                    value = progress,
-                    onValueChange = onScrub,
-                    onValueChangeFinished = onScrubDone,
-                    colors = sliderColors,
-                    thumb = {
-                        Box(
-                            Modifier
-                                .size(16.dp)
-                                .background(paper, CircleShape)
-                                .padding(3.dp)
-                                .background(accent, CircleShape),
-                        )
-                    },
-                    track = { state ->
-                        SliderDefaults.Track(
-                            sliderState = state,
-                            enabled = true,
-                            colors = sliderColors,
-                            drawStopIndicator = {},
-                        )
-                    },
-                )
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    BasicText(text = label, style = caption, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    Spacer(Modifier.width(12.dp))
-                    BasicText(text = "$percent%", style = caption.copy(textAlign = TextAlign.End))
-                }
-            }
-            IconButton(onClick = onNext, enabled = canNext) {
-                Icon(LibrumIcons.ChevronRight, contentDescription = "Next page", tint = if (canNext) ink else quiet)
-            }
+            BasicText(text = left, style = caption, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(12.dp))
+            BasicText(text = right, style = caption, maxLines = 1)
         }
     }
 }
