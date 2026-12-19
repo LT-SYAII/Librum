@@ -10,17 +10,21 @@ import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -87,6 +91,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -116,8 +122,10 @@ import app.librum.reader.data.readerColors
 import app.librum.reader.ui.library.Jacket
 import app.librum.reader.ui.notebook.NoteEditorSheet
 import app.librum.reader.ui.LibrumIcons
+import app.librum.reader.ui.estimatedMinutesLeft
 import app.librum.reader.ui.location
 import app.librum.reader.ui.sharedJacket
+import app.librum.reader.ui.theme.LibrumMotion
 import app.librum.reader.ui.theme.LocalBrandColors
 import app.librum.reader.ui.theme.Literata
 import kotlinx.coroutines.delay
@@ -574,19 +582,27 @@ fun ReaderScreen(
             ) {
                 Column(Modifier.fillMaxSize()) {
                     if (!pdf && loadedSection == section && chapterTitle.isNotEmpty()) {
-                        BasicText(
-                            text = chapterTitle.uppercase(),
-                            style = TextStyle(
-                                color = colors.quiet,
-                                fontFamily = Literata,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                letterSpacing = 1.82.sp,
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(bottom = 12.dp),
-                        )
+                        AnimatedContent(
+                            targetState = chapterTitle,
+                            transitionSpec = {
+                                fadeIn(tween(LibrumMotion.Standard)) togetherWith fadeOut(tween(LibrumMotion.Quick))
+                            },
+                            label = "chapter heading",
+                        ) { title ->
+                            BasicText(
+                                text = title.uppercase(),
+                                style = TextStyle(
+                                    color = colors.quiet,
+                                    fontFamily = Literata,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp,
+                                    letterSpacing = 1.2.sp,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(bottom = 12.dp),
+                            )
+                        }
                     }
                     Box(
                         Modifier
@@ -684,12 +700,12 @@ fun ReaderScreen(
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             AnimatedVisibility(
                 visible = chrome,
-                enter = slideInVertically { it } + fadeIn(),
+                enter = slideInVertically { it } + fadeIn() + scaleIn(initialScale = 0.96f),
                 exit = slideOutVertically { it } + fadeOut(),
             ) {
                 ReaderControls(
-                    container = if (settings.palette == Palette.BLACK) Color(0xFF111513) else brand.cardSurface,
-                    content = if (settings.palette == Palette.BLACK) colors.ink else brand.ink,
+                    container = if (colors.dark) Color(0xFF1F2724) else brand.cardSurface,
+                    content = if (colors.dark) colors.ink else brand.ink,
                     speaking = readAloud.playing,
                     onContents = { sheet = "contents" },
                     onSettings = { sheet = "settings" },
@@ -702,7 +718,7 @@ fun ReaderScreen(
                 percent = (progress * 100).toInt().coerceAtMost(99),
                 left = buildString {
                     append((progress * 100).toInt().coerceAtMost(99)).append('%')
-                    minutesLeft(current, byBook[current.id] ?: 0L)?.let { append(" · ").append(it).append(" min left") }
+                    estimatedMinutesLeft(current.percent, byBook[current.id] ?: 0L)?.let { append(" · ").append(it).append(" min left") }
                 },
                 right = if (pdf) "Page ${index + 1} of $count" else "Chapter ${index + 1} of $count",
                 paper = paper,
@@ -895,7 +911,11 @@ private fun ReaderControls(
     ) {
         ControlButton(LibrumIcons.Contents, "Table of contents", content, onContents)
         Box(
-            Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onSettings),
+            Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onSettings)
+                .semantics { contentDescription = "Reading settings" },
             contentAlignment = Alignment.Center,
         ) {
             BasicText(
@@ -936,6 +956,7 @@ private fun ReaderFooter(
     track: Color,
 ) {
     val caption = TextStyle(color = quiet, fontSize = 12.sp, lineHeight = 16.sp)
+    val shown by animateFloatAsState(progress, tween(LibrumMotion.Standard), label = "reading progress")
     Column(
         Modifier
             .fillMaxWidth()
@@ -944,7 +965,7 @@ private fun ReaderFooter(
             .padding(horizontal = 16.dp, vertical = 6.dp),
     ) {
         LinearProgressIndicator(
-            progress = { progress },
+            progress = { shown },
             modifier = Modifier.fillMaxWidth().height(3.dp),
             color = accent,
             trackColor = track,
@@ -985,11 +1006,4 @@ private fun Context.findActivity(): Activity? {
         context = context.baseContext
     }
     return null
-}
-
-/** Minutes to the end of the book at the pace recorded so far, or null without enough history. */
-private fun minutesLeft(book: Book, millis: Long): Int? {
-    if (book.percent <= 0 || book.percent >= 100 || millis <= 0) return null
-    val remaining = millis.toDouble() * (100 - book.percent) / book.percent
-    return max(1, (remaining / 60_000).roundToInt())
 }

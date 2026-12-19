@@ -4,9 +4,12 @@ package app.librum.reader.ui.library
 
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -110,6 +113,7 @@ import app.librum.reader.ui.LibrumIcons
 import app.librum.reader.ui.estimatedMinutesLeft
 import app.librum.reader.ui.location
 import app.librum.reader.ui.sharedJacket
+import app.librum.reader.ui.theme.LibrumMotion
 import app.librum.reader.ui.theme.LocalBrandColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -340,7 +344,11 @@ fun LibraryScreen(
             }
         },
         bottomBar = {
-            if (selecting) {
+            AnimatedVisibility(
+                visible = selecting,
+                enter = slideInVertically(tween(LibrumMotion.Standard)) { it } + fadeIn(tween(LibrumMotion.Standard)),
+                exit = slideOutVertically(tween(LibrumMotion.Quick)) { it } + fadeOut(tween(LibrumMotion.Quick)),
+            ) {
                 SelectionBar(
                     count = chosen.size,
                     onShelf = { if (chosen.isNotEmpty()) bulkShelf = true },
@@ -385,15 +393,17 @@ fun LibraryScreen(
                 }
                 items(shown, key = { it.id }) { book ->
                     val key = "tile-${book.id}"
-                    BookRow(
-                        book,
-                        onRead = { if (selecting) toggle(book.id) else read(book, key) },
-                        onMore = { if (selecting) toggle(book.id) else open(book) },
-                        jacket = if (travelKey == key) Modifier.sharedJacket(key, visibility) else Modifier,
-                        selecting = selecting,
-                        selected = book.id in chosen,
-                        onSelect = { toggle(book.id) },
-                    )
+                    Box(Modifier.animateItem()) {
+                        BookRow(
+                            book,
+                            onRead = { if (selecting) toggle(book.id) else read(book, key) },
+                            onMore = { if (selecting) toggle(book.id) else open(book) },
+                            jacket = if (travelKey == key) Modifier.sharedJacket(key, visibility) else Modifier,
+                            selecting = selecting,
+                            selected = book.id in chosen,
+                            onSelect = { toggle(book.id) },
+                        )
+                    }
                 }
                 if (shown.isEmpty()) item(key = "empty") { EmptyLibrary(books.isEmpty(), onImport) { status = -1; shelfName = null; query = "" } }
             }
@@ -427,16 +437,18 @@ fun LibraryScreen(
                     }
                 }
                 items(shown, key = { it.id }, span = { GridItemSpan(1) }) { book ->
-                    BookTile(
-                        book = book,
-                        onDetails = { if (selecting) toggle(book.id) else open(book) },
-                        onRead = { if (selecting) toggle(book.id) else read(book, "tile-${book.id}") },
-                        visibility = visibility,
-                        jacketKey = "tile-${book.id}".takeIf { travelKey == it },
-                        selecting = selecting,
-                        selected = book.id in chosen,
-                        onSelect = { toggle(book.id) },
-                    )
+                    Box(Modifier.animateItem()) {
+                        BookTile(
+                            book = book,
+                            onDetails = { if (selecting) toggle(book.id) else open(book) },
+                            onRead = { if (selecting) toggle(book.id) else read(book, "tile-${book.id}") },
+                            visibility = visibility,
+                            jacketKey = "tile-${book.id}".takeIf { travelKey == it },
+                            selecting = selecting,
+                            selected = book.id in chosen,
+                            onSelect = { toggle(book.id) },
+                        )
+                    }
                 }
                 if (shown.isEmpty()) {
                     item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
@@ -626,8 +638,13 @@ private fun ImportBanner(importing: Pair<Int, Int>?) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         val (done, total) = importing
+        val shown by animateFloatAsState(
+            targetValue = done.toFloat() / total,
+            animationSpec = tween(LibrumMotion.Standard),
+            label = "import progress",
+        )
         LinearProgressIndicator(
-            progress = { done.toFloat() / total },
+            progress = { shown },
             modifier = Modifier.width(72.dp).height(4.dp),
         )
         Text(

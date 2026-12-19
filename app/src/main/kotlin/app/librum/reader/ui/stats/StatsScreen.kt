@@ -7,8 +7,10 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -82,6 +84,7 @@ import app.librum.reader.ui.LibrumIcons
 import app.librum.reader.ui.estimatedMinutesLeft
 import app.librum.reader.ui.formatDuration
 import app.librum.reader.ui.library.Jacket
+import app.librum.reader.ui.theme.LibrumMotion
 import app.librum.reader.ui.theme.LocalBrandColors
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -163,7 +166,9 @@ fun StatsScreen(store: LibraryStore, settings: AppSettings, onLibrary: () -> Uni
                     }
                 } else {
                     items(rows, key = { it.first.id }) { (book, millis) ->
-                        TimeLeftRow(book, millis, onOpen = { onOpen(book.id) })
+                        Box(Modifier.animateItem()) {
+                            TimeLeftRow(book, millis, onOpen = { onOpen(book.id) })
+                        }
                     }
                 }
                 item(key = "year") { SeeTheFullYear { detail = true } }
@@ -212,12 +217,16 @@ private fun ReadingCalendar(today: LocalDate, daily: Map<String, Long>) {
                     week.forEach { date ->
                         val day = date.toString()
                         val time = daily[day] ?: 0
-                        val background = when {
-                            selected == day -> colors.primary
-                            time >= 600_000 -> colors.secondaryContainer
-                            time > 0 -> colors.surfaceContainerHighest
-                            else -> colors.surface
-                        }
+                        val background by animateColorAsState(
+                            targetValue = when {
+                                selected == day -> colors.primary
+                                time >= 600_000 -> colors.secondaryContainer
+                                time > 0 -> colors.surfaceContainerHighest
+                                else -> colors.surface
+                            },
+                            animationSpec = tween(LibrumMotion.Quick),
+                            label = "calendar day",
+                        )
                         Box(Modifier.weight(1f).height(48.dp).clip(MaterialTheme.shapes.small)
                             .background(background).clickable { selected = day }
                             .semantics { contentDescription = "${date.format(formatter)}: ${formatDuration(time)}" },
@@ -237,6 +246,9 @@ private fun ReadingHeatmap(today: LocalDate, daily: Map<String, Long>) {
     val colors = MaterialTheme.colorScheme
     val days = remember(today) { (363 downTo 0).map { today.minusDays(it.toLong()) } }
     val peak = remember(daily) { max(1L, daily.values.maxOrNull() ?: 1L) }
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val reveal by animateFloatAsState(if (shown) 1f else 0f, tween(900), label = "year reveal")
     Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().padding(20.dp)) {
             Text("The reading year", style = MaterialTheme.typography.titleLarge)
@@ -252,8 +264,8 @@ private fun ReadingHeatmap(today: LocalDate, daily: Map<String, Long>) {
                     val millis = daily[date.toString()] ?: 0L
                     val fraction = (millis.toFloat() / peak).coerceIn(0f, 1f)
                     drawRoundRect(
-                        color = if (millis == 0L) colors.surfaceVariant.copy(alpha = 0.5f)
-                        else colors.primary.copy(alpha = 0.18f + 0.82f * fraction),
+                        color = if (millis == 0L) colors.surfaceVariant.copy(alpha = 0.5f * reveal)
+                        else colors.primary.copy(alpha = (0.18f + 0.82f * fraction) * reveal),
                         topLeft = Offset((index / 7) * cell, (index % 7) * cell),
                         size = Size(cell - gap, cell - gap),
                         cornerRadius = CornerRadius(gap),
@@ -268,7 +280,11 @@ private fun ReadingHeatmap(today: LocalDate, daily: Map<String, Long>) {
 private fun GoalRingCard(todayMillis: Long, goal: Int, streak: Int, onGoal: () -> Unit) {
     val brand = LocalBrandColors.current
     val minutes = (todayMillis / 60_000).toInt()
-    val fraction = if (goal > 0) (minutes.toFloat() / goal).coerceIn(0f, 1f) else 0f
+    val fraction by animateFloatAsState(
+        targetValue = if (goal > 0) (minutes.toFloat() / goal).coerceIn(0f, 1f) else 0f,
+        animationSpec = tween(LibrumMotion.Slow),
+        label = "goal ring",
+    )
     Surface(
         shape = RoundedCornerShape(28.dp),
         color = brand.desk,
@@ -444,6 +460,8 @@ private fun TimeLeftRow(book: Book, millis: Long, onOpen: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     color = brand.muted,
                     maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(end = 2.dp),
                 )
             }
             LinearProgressIndicator(

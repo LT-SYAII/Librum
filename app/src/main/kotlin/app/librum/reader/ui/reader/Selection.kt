@@ -1,6 +1,12 @@
 package app.librum.reader.ui.reader
 
 import android.content.ClipData
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -49,6 +55,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import app.librum.reader.ui.theme.LibrumMotion
 import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.min
@@ -183,7 +190,11 @@ fun SelectableText(
             Handle(accent, paper, Offset(tail.right, tail.bottom), Offset(tail.right, tail.top + lineHeight / 2), "Selection end handle", selection) { probe ->
                 selection.moveEnd(result.getOffsetForPosition(probe))
             }
-            if (!selection.dragging) {
+            AnimatedVisibility(
+                visible = !selection.dragging,
+                enter = fadeIn(tween(LibrumMotion.Quick)) + scaleIn(initialScale = 0.92f),
+                exit = fadeOut(tween(LibrumMotion.Quick)) + scaleOut(targetScale = 0.96f),
+            ) {
                 val top = min(head.top, tail.top)
                 val bottom = max(head.bottom, tail.bottom)
                 val above = top >= barHeight + gap

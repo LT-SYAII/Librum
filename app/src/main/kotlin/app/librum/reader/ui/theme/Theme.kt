@@ -149,14 +149,14 @@ val Terracotta = Color(0xFFD69167)
 val Moon = Color(0xFFF8EAB8)
 
 private val LightScheme: ColorScheme = lightColorScheme(
-    primary = Color(0xFF1F5D4F),
+    primary = Color(0xFF1B564A),
     onPrimary = Color.White,
     primaryContainer = Lime,
     onPrimaryContainer = Color(0xFF0B2E27),
     inversePrimary = Color(0xFFB2CC9E),
     secondary = Color(0xFF4A6357),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFCDE0D2),
+    secondaryContainer = Color(0xFFD4E6D4),
     onSecondaryContainer = Color(0xFF0A241B),
     tertiary = Color(0xFF8F5230),
     onTertiary = Color.White,
@@ -169,6 +169,7 @@ private val LightScheme: ColorScheme = lightColorScheme(
     background = Paper,
     onBackground = Color(0xFF191C1A),
     surface = Paper,
+    surfaceTint = Color(0xFF1B564A),
     onSurface = Color(0xFF191C1A),
     surfaceVariant = Color(0xFFE6EDE1),
     onSurfaceVariant = Color(0xFF414942),
@@ -179,14 +180,14 @@ private val LightScheme: ColorScheme = lightColorScheme(
     surfaceDim = Color(0xFFD8DBD6),
     surfaceBright = Paper,
     surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFF1F4EE),
+    surfaceContainerLow = Color(0xFFF2F4EE),
     surfaceContainer = Color(0xFFEBEFE8),
     surfaceContainerHigh = Color(0xFFE5EAE2),
     surfaceContainerHighest = Color(0xFFDFE5DC),
 )
 
 private val DarkScheme: ColorScheme = darkColorScheme(
-    primary = Color(0xFF9FD0B4),
+    primary = Color(0xFFA5D3B8),
     onPrimary = Color(0xFF042E26),
     primaryContainer = Color(0xFF1F5A4B),
     onPrimaryContainer = Color(0xFFCDEBD3),
@@ -206,6 +207,7 @@ private val DarkScheme: ColorScheme = darkColorScheme(
     background = Color(0xFF111513),
     onBackground = Color(0xFFE1E3DE),
     surface = Color(0xFF111513),
+    surfaceTint = Color(0xFFA5D3B8),
     onSurface = Color(0xFFE1E3DE),
     surfaceVariant = Color(0xFF414942),
     onSurfaceVariant = Color(0xFFC1C5BE),
@@ -224,8 +226,8 @@ private val DarkScheme: ColorScheme = darkColorScheme(
 
 /** Literata carries reading and titles; the default sans carries everything you operate. */
 val LibrumTypography = Typography(
-    displaySmall = TextStyle(fontFamily = Literata, fontWeight = FontWeight.Normal, fontSize = 34.sp, lineHeight = 40.sp, letterSpacing = (-0.5).sp),
-    headlineMedium = TextStyle(fontFamily = Literata, fontWeight = FontWeight.Normal, fontSize = 28.sp, lineHeight = 36.sp),
+    displaySmall = TextStyle(fontFamily = Literata, fontWeight = FontWeight.Normal, fontSize = 36.sp, lineHeight = 42.sp, letterSpacing = (-0.6).sp),
+    headlineMedium = TextStyle(fontFamily = Literata, fontWeight = FontWeight.Normal, fontSize = 28.sp, lineHeight = 36.sp, letterSpacing = (-0.2).sp),
     headlineSmall = TextStyle(fontFamily = Literata, fontWeight = FontWeight.Normal, fontSize = 24.sp, lineHeight = 32.sp),
     titleLarge = TextStyle(fontFamily = Literata, fontWeight = FontWeight.Normal, fontSize = 21.sp, lineHeight = 28.sp),
     titleMedium = TextStyle(fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.1.sp),
@@ -234,16 +236,26 @@ val LibrumTypography = Typography(
     bodyMedium = TextStyle(fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.2.sp),
     bodySmall = TextStyle(fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.3.sp),
     labelLarge = TextStyle(fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp),
-    labelMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 1.0.sp),
-    labelSmall = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.9.sp),
+    labelMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.7.sp),
+    labelSmall = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.6.sp),
 )
 
+/** Shared timings, so motion on every screen feels like one system rather than per-screen taste. */
+object LibrumMotion {
+    const val Quick = 160
+    const val Standard = 260
+    const val Slow = 420
+    const val Emphasized = 620
+    const val SpringDamping = 0.72f
+    const val SpringStiffness = 380f
+}
+
 val LibrumShapes = Shapes(
-    extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
-    small = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
-    medium = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-    large = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
-    extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(30.dp),
+    extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+    small = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+    medium = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+    large = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+    extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(32.dp),
 )
 
 private fun brand(dark: Boolean) = if (dark) darkBrand() else lightBrand()

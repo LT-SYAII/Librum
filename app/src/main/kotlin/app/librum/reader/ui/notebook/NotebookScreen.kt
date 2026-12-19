@@ -239,13 +239,15 @@ fun NotebookScreen(store: LibraryStore, onOpen: (Library.Mark) -> Unit) {
                     val book = known.getValue(bookId)
                     item(key = "book-$bookId") { BookHeading(book) }
                     items(saved, key = { it.id }) { mark ->
-                        SavedPlace(
-                            mark = mark,
-                            book = book,
-                            onOpen = { onOpen(mark) },
-                            onEdit = { editing = mark },
-                            onRemove = { store.deleteMark(mark) },
-                        )
+                        Box(Modifier.animateItem()) {
+                            SavedPlace(
+                                mark = mark,
+                                book = book,
+                                onOpen = { onOpen(mark) },
+                                onEdit = { editing = mark },
+                                onRemove = { store.deleteMark(mark) },
+                            )
+                        }
                     }
                 }
             }
