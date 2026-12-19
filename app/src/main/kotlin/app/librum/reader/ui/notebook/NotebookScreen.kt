@@ -14,6 +14,8 @@ import android.text.TextPaint
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +36,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -42,7 +45,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -52,7 +54,7 @@ import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -65,11 +67,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -79,9 +85,12 @@ import androidx.core.content.FileProvider
 import app.librum.reader.Book
 import app.librum.reader.Library
 import app.librum.reader.data.LibraryStore
+import app.librum.reader.ui.LibrumChip
 import app.librum.reader.ui.LibrumIcons
 import app.librum.reader.ui.library.Jacket
 import app.librum.reader.ui.reader.HighlightInks
+import app.librum.reader.ui.theme.LocalBrandColors
+import app.librum.reader.ui.theme.Literata
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -110,9 +119,9 @@ fun NotebookScreen(store: LibraryStore, onOpen: (Library.Mark) -> Unit) {
             .filter { known.containsKey(it.book) }
             .filter {
                 when (filter) {
-                    1 -> it.bookmark()
-                    2 -> !it.bookmark() && it.note.isEmpty()
-                    3 -> it.note.isNotEmpty() && !it.bookmark()
+                    1 -> !it.bookmark() && it.note.isEmpty()
+                    2 -> it.note.isNotEmpty() && !it.bookmark()
+                    3 -> it.bookmark()
                     else -> true
                 }
             }
@@ -140,45 +149,33 @@ fun NotebookScreen(store: LibraryStore, onOpen: (Library.Mark) -> Unit) {
             }
         }
     }
-    val behavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-
     Scaffold(
-        modifier = Modifier.nestedScroll(behavior.nestedScrollConnection),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            LargeTopAppBar(
+            TopAppBar(
                 title = { Text("Notebook", style = MaterialTheme.typography.displaySmall) },
                 actions = {
-                    IconButton(onClick = {
-                        searching = !searching
-                        if (!searching) query = ""
-                    }) {
+                    IconButton(
+                        onClick = {
+                            searching = !searching
+                            if (!searching) query = ""
+                        },
+                        modifier = Modifier.size(44.dp),
+                    ) {
                         Icon(
                             if (searching) LibrumIcons.Close else LibrumIcons.Search,
                             contentDescription = if (searching) "Close search" else "Search saved places",
+                            modifier = Modifier.size(22.dp),
                         )
                     }
-                    Box {
-                        IconButton(onClick = { sortMenu = true }) {
-                            Icon(LibrumIcons.Sliders, contentDescription = "Sort saved places")
-                        }
-                        DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                            listOf("recent" to "Recent first", "book" to "By book", "type" to "By type").forEach { (value, label) ->
-                                DropdownMenuItem(
-                                    text = { Text(if (sort == value) "$label ✓" else label) },
-                                    onClick = {
-                                        sort = value
-                                        sortMenu = false
-                                    },
-                                )
-                            }
-                        }
-                    }
-                    IconButton(onClick = { export.launch("Librum notes.md") }, enabled = marks.isNotEmpty()) {
-                        Icon(LibrumIcons.Share, contentDescription = "Export notes")
+                    IconButton(
+                        onClick = { export.launch("Librum notes.md") },
+                        enabled = marks.isNotEmpty(),
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Icon(LibrumIcons.Share, contentDescription = "Export Markdown", modifier = Modifier.size(22.dp))
                     }
                 },
-                scrollBehavior = behavior,
             )
         },
     ) { padding ->
@@ -200,16 +197,30 @@ fun NotebookScreen(store: LibraryStore, onOpen: (Library.Mark) -> Unit) {
                                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                             )
                         }
-                        Row(
-                            Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            listOf("All", "Bookmarks", "Highlights", "Notes").forEachIndexed { index, label ->
-                                FilterChip(
-                                    selected = filter == index,
-                                    onClick = { filter = index },
-                                    label = { Text(label) },
-                                )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                listOf("All", "Highlights", "Notes", "Bookmarks").forEachIndexed { index, label ->
+                                    LibrumChip(label, filter == index) { filter = index }
+                                }
+                            }
+                            Box {
+                                IconButton(onClick = { sortMenu = true }, modifier = Modifier.size(44.dp)) {
+                                    Icon(LibrumIcons.Sliders, contentDescription = "Sort saved places", modifier = Modifier.size(20.dp))
+                                }
+                                DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                                    listOf("recent" to "Recent first", "book" to "By book", "type" to "By type").forEach { (value, label) ->
+                                        DropdownMenuItem(
+                                            text = { Text(if (sort == value) "$label ✓" else label) },
+                                            onClick = {
+                                                sort = value
+                                                sortMenu = false
+                                            },
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -226,7 +237,7 @@ fun NotebookScreen(store: LibraryStore, onOpen: (Library.Mark) -> Unit) {
                 }
                 grouped.forEach { (bookId, saved) ->
                     val book = known.getValue(bookId)
-                    item(key = "book-$bookId") { BookHeading(book, saved.size) }
+                    item(key = "book-$bookId") { BookHeading(book) }
                     items(saved, key = { it.id }) { mark ->
                         SavedPlace(
                             mark = mark,
@@ -308,36 +319,26 @@ private fun EmptyNotebook(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun BookHeading(book: Book, count: Int) {
-    Row(
-        Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Jacket(book, Modifier.width(28.dp))
-        Spacer(Modifier.width(12.dp))
-        Column {
-            Text(
-                book.title,
-                style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp, lineHeight = 24.sp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                "$count saved ${if (count == 1) "place" else "places"}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
+private fun BookHeading(book: Book) {
+    val brand = LocalBrandColors.current
+    Text(
+        book.title.uppercase(),
+        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp),
+        color = brand.muted,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 10.dp),
+    )
 }
 
-/** One saved passage. Swipe it away to remove, or open its menu to rewrite the note. */
+/** One saved passage. Swipe it away to remove; long-press a quote or tap its note to edit. */
 @Composable
 private fun SavedPlace(mark: Library.Mark, book: Book, onOpen: () -> Unit, onEdit: () -> Unit, onRemove: () -> Unit) {
-    var menu by remember { mutableStateOf(false) }
     val state = rememberSwipeToDismissBoxState()
-    val shape = MaterialTheme.shapes.medium
+    val brand = LocalBrandColors.current
+    val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
+    val shape = if (mark.bookmark()) RoundedCornerShape(14.dp) else MaterialTheme.shapes.medium
 
     SwipeToDismissBox(
         state = state,
@@ -349,131 +350,124 @@ private fun SavedPlace(mark: Library.Mark, book: Book, onOpen: () -> Unit, onEdi
                 Modifier
                     .fillMaxSize()
                     .clip(shape)
-                    .background(MaterialTheme.colorScheme.errorContainer)
+                    .background(colors.errorContainer)
                     .padding(end = 24.dp),
                 contentAlignment = Alignment.CenterEnd,
             ) {
                 Icon(
                     LibrumIcons.Trash,
                     contentDescription = "Remove saved place",
-                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    tint = colors.onErrorContainer,
                 )
             }
         },
     ) {
-        Surface(
-            onClick = onOpen,
-            shape = shape,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(Modifier.padding(start = 16.dp, top = 14.dp, end = 4.dp, bottom = 14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+        if (mark.bookmark()) {
+            Surface(
+                onClick = onOpen,
+                shape = shape,
+                color = brand.cardSurface,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Icon(
-                        when {
-                            mark.bookmark() -> LibrumIcons.BookmarkFilled
-                            mark.note.isNotEmpty() -> LibrumIcons.Note
-                            else -> LibrumIcons.Pen
-                        },
+                        LibrumIcons.BookmarkFilled,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
+                        tint = colors.primary,
+                        modifier = Modifier.size(20.dp),
                     )
-                    Spacer(Modifier.width(8.dp))
-                    if (!mark.bookmark() && mark.quote.isNotBlank()) {
-                        Box(
-                            Modifier
-                                .size(9.dp)
-                                .clip(CircleShape)
-                                .background(HighlightInks[mark.color.coerceIn(0, HighlightInks.lastIndex)]),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Text(
-                        when {
-                            mark.bookmark() -> if (book.pdf()) "Page bookmark" else "Bookmark"
-                            mark.note.isNotEmpty() -> "Note"
-                            else -> "Highlight"
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Box {
-                        IconButton(onClick = { menu = true }) {
-                            Icon(LibrumIcons.More, contentDescription = "More actions", modifier = Modifier.size(20.dp))
-                        }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Edit note") },
-                                leadingIcon = { Icon(LibrumIcons.Pen, contentDescription = null) },
-                                onClick = {
-                                    menu = false
-                                    onEdit()
-                                },
-                            )
-                            if (mark.quote.isNotBlank()) {
-                                DropdownMenuItem(
-                                    text = { Text("Share quote") },
-                                    leadingIcon = { Icon(LibrumIcons.Quote, contentDescription = null) },
-                                    onClick = {
-                                        menu = false
-                                        shareQuote(context, mark, book)
-                                    },
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = { Text("Remove") },
-                                leadingIcon = { Icon(LibrumIcons.Trash, contentDescription = null) },
-                                onClick = {
-                                    menu = false
-                                    onRemove()
-                                },
-                            )
-                        }
-                    }
-                }
-                if (mark.quote.isNotBlank()) {
-                    BasicText(
-                        text = mark.quote.trim(),
-                        style = TextStyle(
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontSize = 17.sp,
-                            lineHeight = 25.sp,
-                            fontFamily = FontFamily.Serif,
-                            fontStyle = FontStyle.Italic,
-                        ),
-                        maxLines = 5,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(end = 12.dp, top = 2.dp),
-                    )
-                }
-                if (mark.note.isNotBlank()) {
-                    Row(Modifier.padding(top = 10.dp, end = 12.dp)) {
-                        Icon(
-                            LibrumIcons.Note,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier.padding(top = 2.dp).size(15.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            mark.note,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 4,
+                            mark.quote.ifBlank { book.title },
+                            style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, lineHeight = 19.sp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "Bookmark · " + if (book.pdf()) "Page ${mark.section + 1}" else "Chapter ${mark.section + 1}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = brand.muted,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
-                Text(
-                    mark.location + if (book.pdf()) "" else " · chapter ${mark.section + 1}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 10.dp, end = 12.dp),
-                )
+            }
+        } else {
+            val ink = HighlightInks[mark.color.coerceIn(0, HighlightInks.lastIndex)]
+            Surface(
+                shape = shape,
+                color = colors.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                    BasicText(
+                        text = buildAnnotatedString {
+                            append(mark.quote.trim())
+                            if (length > 0) addStyle(SpanStyle(background = ink, color = Color(0xFF1C2020)), 0, length)
+                        },
+                        style = TextStyle(fontFamily = Literata, fontSize = 17.sp, lineHeight = 26.sp),
+                        maxLines = 6,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .combinedClickable(
+                                onClick = onOpen,
+                                onLongClick = onEdit,
+                                onClickLabel = "Open passage",
+                                onLongClickLabel = "Edit note",
+                            ),
+                    )
+                    if (mark.note.isNotBlank()) {
+                        Text(
+                            mark.note,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 10.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(brand.cardSurface)
+                                .combinedClickable(
+                                    onClick = onOpen,
+                                    onLongClick = onEdit,
+                                    onClickLabel = "Open passage",
+                                    onLongClickLabel = "Edit note",
+                                )
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Chapter ${mark.section + 1}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = brand.muted,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box(
+                            Modifier
+                                .size(44.dp, 32.dp)
+                                .clip(CircleShape)
+                                .clickable { shareQuote(context, mark, book) }
+                                .semantics { contentDescription = "Share quote" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                LibrumIcons.Share,
+                                contentDescription = null,
+                                tint = brand.muted,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -505,7 +499,7 @@ internal fun NoteEditorSheet(title: String, quote: String, note: String, onSave:
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             fontSize = 15.sp,
                             lineHeight = 21.sp,
-                            fontFamily = FontFamily.Serif,
+                            fontFamily = Literata,
                             fontStyle = FontStyle.Italic,
                         ),
                         maxLines = 3,

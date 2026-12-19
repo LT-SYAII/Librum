@@ -16,7 +16,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -106,6 +105,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.librum.reader.Book
 import app.librum.reader.data.AppSettings
 import app.librum.reader.data.LibraryStore
+import app.librum.reader.ui.LibrumChip
 import app.librum.reader.ui.LibrumIcons
 import app.librum.reader.ui.estimatedMinutesLeft
 import app.librum.reader.ui.location
@@ -731,9 +731,9 @@ private fun ShelfChips(shelves: List<String>, selected: Int, onSelect: (Int) -> 
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ShelfChip("All", selected < 0) { onSelect(-1) }
+        LibrumChip("All", selected < 0) { onSelect(-1) }
         shelves.forEachIndexed { index, name ->
-            ShelfChip(name, index == selected) { onSelect(index) }
+            LibrumChip(name, index == selected) { onSelect(index) }
         }
         Box(
             Modifier
@@ -745,30 +745,6 @@ private fun ShelfChips(shelves: List<String>, selected: Int, onSelect: (Int) -> 
         ) {
             Icon(LibrumIcons.Plus, contentDescription = null, tint = brand.ink, modifier = Modifier.size(18.dp))
         }
-    }
-}
-
-@Composable
-private fun ShelfChip(label: String, active: Boolean, onClick: () -> Unit) {
-    val brand = LocalBrandColors.current
-    val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier
-            .height(36.dp)
-            .clip(CircleShape)
-            .background(if (active) colors.primary else Color.Transparent)
-            .border(1.dp, if (active) Color.Transparent else brand.chipOutline, CircleShape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, letterSpacing = 0.sp),
-            color = if (active) colors.onPrimary else brand.ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
