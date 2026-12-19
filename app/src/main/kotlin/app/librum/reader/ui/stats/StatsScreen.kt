@@ -30,8 +30,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -39,9 +41,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,6 +62,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -72,6 +79,7 @@ import app.librum.reader.ReadingReminder
 import app.librum.reader.data.AppSettings
 import app.librum.reader.data.LibraryStore
 import app.librum.reader.ui.LibrumIcons
+import app.librum.reader.ui.estimatedMinutesLeft
 import app.librum.reader.ui.formatDuration
 import app.librum.reader.ui.library.Jacket
 import app.librum.reader.ui.theme.LocalBrandColors
@@ -112,11 +120,9 @@ fun StatsScreen(store: LibraryStore, settings: AppSettings, onLibrary: () -> Uni
             ReadingReminder.schedule(context)
         }
     }
-    val behavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val today = LocalDate.now()
     val dayNames = remember(today) { (6 downTo 0).map { today.minusDays(it.toLong()) } }
     val week = remember(daily, today) { dayNames.map { daily[it.toString()] ?: 0L } }
-    val weekTotal = remember(week) { week.sum() }
     val todayMillis = week.lastOrNull() ?: 0L
     val total = remember(daily) { daily.values.sum() }
     val streak = remember(daily, today) { readingStreak(daily, today) }
@@ -125,17 +131,15 @@ fun StatsScreen(store: LibraryStore, settings: AppSettings, onLibrary: () -> Uni
             .mapNotNull { entry -> books?.firstOrNull { it.id == entry.key }?.let { it to entry.value } }
             .sortedByDescending { it.second }
     }
+    var detail by rememberSaveable { mutableStateOf(false) }
+    var goalDialog by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { store.refreshStats() }
 
     Scaffold(
-        modifier = Modifier.nestedScroll(behavior.nestedScrollConnection),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            LargeTopAppBar(
-                title = { Text("Activity", style = MaterialTheme.typography.displaySmall) },
-                scrollBehavior = behavior,
-            )
+            TopAppBar(title = { Text("Activity", style = MaterialTheme.typography.displaySmall) })
         },
     ) { padding ->
         if (total <= 0L) {
@@ -146,23 +150,49 @@ fun StatsScreen(store: LibraryStore, settings: AppSettings, onLibrary: () -> Uni
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                item(key = "today") { TodayCard(todayMillis, weekTotal, total, streak) }
-                item(key = "goal") { GoalCard(todayMillis, goal, reminder, onGoal = settings::setGoalMinutes, onReminder = ::setReminder) }
+                item(key = "today") { GoalRingCard(todayMillis, goal, streak) { goalDialog = true } }
                 item(key = "week") { WeekCard(dayNames, week, today) }
-                item(key = "calendar") { ReadingCalendar(today, daily) }
-                item(key = "heatmap") { ReadingHeatmap(today, daily) }
-                item(key = "heading") {
-                    Text(
-                        "By book",
-                        style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
+                item(key = "left-heading") { SectionTitle("Time left") }
+                if (rows.isEmpty()) {
+                    item(key = "left-empty") {
+                        Text(
+                            "Open a book to see how much time is left in it.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    items(rows, key = { it.first.id }) { (book, millis) ->
+                        TimeLeftRow(book, millis, onOpen = { onOpen(book.id) })
+                    }
                 }
-                items(rows, key = { it.first.id }) { (book, millis) ->
-                    BookTime(book, millis, onOpen = { onOpen(book.id) })
-                }
+                item(key = "year") { SeeTheFullYear { detail = true } }
             }
         }
+    }
+
+    if (detail) {
+        ModalBottomSheet(onDismissRequest = { detail = false }) {
+            Column(
+                Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                ReadingHeatmap(today, daily)
+                ReadingCalendar(today, daily)
+            }
+        }
+    }
+    if (goalDialog) {
+        GoalDialog(
+            goal = goal,
+            reminder = reminder,
+            onGoal = settings::setGoalMinutes,
+            onReminder = ::setReminder,
+            onDismiss = { goalDialog = false },
+        )
     }
 }
 
@@ -235,233 +265,151 @@ private fun ReadingHeatmap(today: LocalDate, daily: Map<String, Long>) {
 }
 
 @Composable
-private fun TodayCard(todayMillis: Long, weekMillis: Long, totalMillis: Long, streak: Int) {
-    val colors = MaterialTheme.colorScheme
+private fun GoalRingCard(todayMillis: Long, goal: Int, streak: Int, onGoal: () -> Unit) {
     val brand = LocalBrandColors.current
+    val minutes = (todayMillis / 60_000).toInt()
+    val fraction = if (goal > 0) (minutes.toFloat() / goal).coerceIn(0f, 1f) else 0f
     Surface(
-        shape = MaterialTheme.shapes.large,
-        color = colors.primaryContainer,
-        contentColor = colors.onPrimaryContainer,
-        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        color = brand.desk,
+        contentColor = brand.onDesk,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClickLabel = "Set daily goal", onClick = onGoal),
     ) {
-        Box {
-            // Two soft rings echo the page ornament without competing with the numbers.
-            Canvas(Modifier.matchParentSize()) {
-                drawCircle(
-                    color = colors.onPrimaryContainer.copy(alpha = 0.055f),
-                    radius = size.minDimension * 0.85f,
-                    center = Offset(size.width * 0.98f, size.height * 0.02f),
-                )
-                drawCircle(
-                    color = colors.primary.copy(alpha = 0.10f),
-                    radius = size.minDimension * 0.5f,
-                    center = Offset(size.width * 1.02f, size.height * 0.10f),
-                )
-            }
-            Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "TODAY",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.onPrimaryContainer.copy(alpha = 0.7f),
-                        )
-                        Text(
-                            formatDuration(todayMillis),
-                            style = MaterialTheme.typography.displaySmall.copy(fontSize = 38.sp, lineHeight = 44.sp),
-                            color = colors.onPrimaryContainer,
-                        )
-                        Text(
-                            if (todayMillis > 0) "of reading, page by page" else "No pages turned yet today",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onPrimaryContainer.copy(alpha = 0.72f),
-                        )
-                    }
-                    Box(
-                        Modifier.size(58.dp).background(colors.onPrimaryContainer.copy(alpha = 0.10f), CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            LibrumIcons.Flame,
-                            contentDescription = null,
-                            tint = if (streak > 0) brand.terracotta else colors.onPrimaryContainer.copy(alpha = 0.6f),
-                            modifier = Modifier.size(30.dp),
+        Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(112.dp), contentAlignment = Alignment.Center) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val stroke = 10.dp.toPx()
+                    val inset = stroke / 2
+                    val arc = Size(size.width - stroke, size.height - stroke)
+                    drawArc(
+                        color = brand.goalTrack,
+                        startAngle = -90f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = arc,
+                        style = Stroke(stroke, cap = StrokeCap.Round),
+                    )
+                    if (fraction > 0f) {
+                        drawArc(
+                            color = brand.deskAccent,
+                            startAngle = -90f,
+                            sweepAngle = 360f * fraction,
+                            useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = arc,
+                            style = Stroke(stroke, cap = StrokeCap.Round),
                         )
                     }
                 }
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 20.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Metric("This week", formatDuration(weekMillis))
-                    Metric("All time", formatDuration(totalMillis))
-                    Metric("Streak", "$streak ${if (streak == 1) "day" else "days"}")
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        "$minutes",
+                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp, lineHeight = 34.sp),
+                        color = brand.onDesk,
+                    )
+                    Text("min", style = MaterialTheme.typography.labelSmall, color = brand.onDesk.copy(alpha = 0.7f))
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun GoalCard(todayMillis: Long, goal: Int, reminder: Boolean, onGoal: (Int) -> Unit, onReminder: (Boolean) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Daily goal", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(18.dp))
+            Column(Modifier.weight(1f)) {
+                Text("TODAY", style = MaterialTheme.typography.labelSmall, color = brand.deskLabel)
                 Text(
-                    if (goal > 0) "${formatDuration(todayMillis)} / $goal min" else "Off",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.primary,
+                    when {
+                        goal <= 0 -> "Set a daily reading goal"
+                        minutes >= goal -> "Goal reached today"
+                        minutes == 0 -> "${goal} min is waiting for you"
+                        else -> "${goal - minutes} min to reach your $goal min goal"
+                    },
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 21.sp),
+                    color = brand.onDesk,
+                    modifier = Modifier.padding(top = 6.dp),
                 )
-            }
-            if (goal > 0) {
-                LinearProgressIndicator(
-                    progress = { (todayMillis / (goal * 60_000f)).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(6.dp),
-                )
-            }
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(top = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                listOf(0 to "Off", 15 to "15 min", 30 to "30 min", 45 to "45 min", 60 to "60 min").forEach { (value, label) ->
-                    FilterChip(selected = goal == value, onClick = { onGoal(value) }, label = { Text(label) })
+                if (streak > 0) {
+                    Row(
+                        Modifier
+                            .padding(top = 12.dp)
+                            .clip(CircleShape)
+                            .background(brand.deskAccent)
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            "$streak-day streak",
+                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
+                            color = brand.onLime,
+                        )
+                    }
                 }
             }
-            FilterChip(
-                selected = reminder,
-                onClick = { onReminder(!reminder) },
-                label = { Text("Remind me at 20:00") },
-                leadingIcon = { Icon(LibrumIcons.Clock, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                modifier = Modifier.padding(top = 8.dp),
-            )
         }
     }
 }
 
 @Composable
-private fun Metric(label: String, value: String) {
-    val colors = MaterialTheme.colorScheme
-    Column {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.onPrimaryContainer.copy(alpha = 0.66f),
-        )
-        Text(
-            value,
-            style = MaterialTheme.typography.titleMedium,
-            color = colors.onPrimaryContainer,
-            maxLines = 1,
-        )
-    }
+private fun SectionTitle(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
+        modifier = Modifier.padding(top = 4.dp),
+    )
 }
 
 @Composable
 private fun WeekCard(days: List<LocalDate>, values: List<Long>, today: LocalDate) {
-    val colors = MaterialTheme.colorScheme
+    val brand = LocalBrandColors.current
     val top = max(1L, values.maxOrNull() ?: 1L)
     val weekTotal = values.sum()
-    val best = values.indices.maxByOrNull { values[it] }
-    var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { shown = true }
 
     Surface(
-        shape = MaterialTheme.shapes.large,
-        color = colors.surfaceContainerLow,
+        shape = RoundedCornerShape(24.dp),
+        color = brand.cardSurface,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+        Column(Modifier.fillMaxWidth().padding(18.dp)) {
             Row(verticalAlignment = Alignment.Bottom) {
-                Column(Modifier.weight(1f)) {
-                    Text("Last seven days", style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        "${formatDuration(weekTotal / 7)} on an average day",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
                 Text(
-                    formatDuration(weekTotal),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.primary,
+                    "This week",
+                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
+                    modifier = Modifier.weight(1f),
                 )
+                Text(formatDuration(weekTotal), style = MaterialTheme.typography.bodySmall, color = brand.muted)
             }
             Row(
-                Modifier.fillMaxWidth().padding(top = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 16.dp)
+                    .height(130.dp)
+                    .semantics {
+                        contentDescription = "This week: " + days.indices.joinToString(", ") {
+                            "${DayNames[days[it].dayOfWeek.value - 1]} ${values[it] / 60_000} minutes"
+                        }
+                    },
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Bottom,
             ) {
                 days.forEachIndexed { index, date ->
-                    val millis = values[index]
-                    val fraction = (millis.toFloat() / top).coerceIn(0f, 1f)
-                    val target = if (shown) maxOf(4.dp, 112.dp * fraction) else 4.dp
-                    val height by animateDpAsState(
-                        targetValue = target,
-                        animationSpec = tween(700, delayMillis = index * 55, easing = FastOutSlowInEasing),
-                        label = "day $index",
-                    )
+                    val fraction = (values[index].toFloat() / top).coerceIn(0f, 1f)
                     val isToday = date == today
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            if (millis > 0) shortDuration(millis) else "·",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (millis > 0) colors.onSurfaceVariant else colors.outlineVariant,
-                            maxLines = 1,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Box(
-                            Modifier.fillMaxWidth().height(112.dp),
-                            contentAlignment = Alignment.BottomCenter,
-                        ) {
+                        Box(Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.BottomCenter) {
                             Box(
                                 Modifier
                                     .fillMaxWidth(0.62f)
-                                    .height(112.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(colors.surfaceVariant.copy(alpha = 0.45f)),
-                            )
-                            Box(
-                                Modifier
-                                    .fillMaxWidth(0.62f)
-                                    .height(height)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(
-                                        if (isToday) {
-                                            Brush.verticalGradient(listOf(colors.primary, colors.tertiary))
-                                        } else {
-                                            Brush.verticalGradient(listOf(colors.primary.copy(alpha = 0.5f), colors.primary.copy(alpha = 0.32f)))
-                                        },
-                                    ),
+                                    .height(maxOf(4.dp, 100.dp * fraction))
+                                    .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
+                                    .background(if (isToday) brand.pine else brand.weekBar),
                             )
                         }
                         Spacer(Modifier.height(8.dp))
                         Text(
                             DayInitials[date.dayOfWeek.value - 1],
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.sp),
                             fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (isToday) colors.primary else colors.onSurfaceVariant,
+                            color = if (isToday) brand.ink else brand.muted,
                         )
                     }
-                }
-            }
-            if (best != null && values[best] > 0) {
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        LibrumIcons.Clock,
-                        contentDescription = null,
-                        tint = colors.tertiary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "Best day: ${DayNames[days[best].dayOfWeek.value - 1]}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                    )
                 }
             }
         }
@@ -469,74 +417,98 @@ private fun WeekCard(days: List<LocalDate>, values: List<Long>, today: LocalDate
 }
 
 @Composable
-private fun BookTime(book: Book, millis: Long, onOpen: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        onClick = onOpen,
-        shape = MaterialTheme.shapes.medium,
-        color = colors.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth(),
+private fun TimeLeftRow(book: Book, millis: Long, onOpen: () -> Unit) {
+    val brand = LocalBrandColors.current
+    val left = estimatedMinutesLeft(book.percent, millis)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(60.dp)
+            .clickable(onClick = onOpen),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Jacket(book, Modifier.width(40.dp))
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
+        Jacket(book, Modifier.width(34.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     book.title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    book.author,
+                    left?.let { "$it min left" } ?: "${book.percent}% read",
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
+                    color = brand.muted,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    LinearProgressIndicator(
-                        progress = { book.percent / 100f },
-                        modifier = Modifier.weight(1f).height(3.dp),
-                        color = colors.primary,
-                        trackColor = colors.surfaceVariant,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        "${book.percent}%",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-                val left = if (book.percent in 1..99 && millis > 0) {
-                    (millis.toDouble() * (100 - book.percent) / book.percent / 60_000).roundToInt()
-                } else {
-                    null
-                }
-                if (left != null) {
-                    Text(
-                        "About $left min to finish",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
             }
-            Spacer(Modifier.width(12.dp))
-            Text(
-                formatDuration(millis),
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.primary,
-                maxLines = 1,
+            LinearProgressIndicator(
+                progress = { book.percent / 100f },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(4.dp),
+                color = brand.progressFill,
+                trackColor = brand.progressTrack,
+                drawStopIndicator = {},
             )
         }
     }
+}
+
+@Composable
+private fun SeeTheFullYear(onClick: () -> Unit) {
+    val brand = LocalBrandColors.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "See the full year",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
+            color = brand.progressFill,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(LibrumIcons.ChevronRight, contentDescription = null, tint = brand.progressFill, modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun GoalDialog(goal: Int, reminder: Boolean, onGoal: (Int) -> Unit, onReminder: (Boolean) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Daily goal") },
+        text = {
+            Column {
+                Text(
+                    "Set how long you want to read each day.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(top = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(0 to "Off", 15 to "15 min", 30 to "30 min", 45 to "45 min", 60 to "60 min").forEach { (value, label) ->
+                        FilterChip(selected = goal == value, onClick = { onGoal(value) }, label = { Text(label) })
+                    }
+                }
+                FilterChip(
+                    selected = reminder,
+                    onClick = { onReminder(!reminder) },
+                    label = { Text("Remind me at 20:00") },
+                    leadingIcon = { Icon(LibrumIcons.Clock, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    )
 }
 
 @Composable

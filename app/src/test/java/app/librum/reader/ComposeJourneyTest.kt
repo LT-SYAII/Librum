@@ -141,7 +141,7 @@ class ComposeJourneyTest {
         main.idleFor(Duration.ofSeconds(2))
         ui.onNodeWithContentDescription("Back to library").performClick()
         text("Activity").performClick()
-        text("Last seven days").assertIsDisplayed()
+        text("This week").assertIsDisplayed()
         val elapsed = db.bookTotals().getValue("tide") - foreground
         assertTrue("Expected only the resumed session, got $elapsed ms", elapsed in 2_000..10_000)
     }

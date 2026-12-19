@@ -71,6 +71,10 @@ data class BrandColors(
     val onMarkClay: Color,
     /** Ink for text and icons sitting on [lime]. */
     val onLime: Color,
+    /** The unfilled part of the daily goal ring on the Pine card. */
+    val goalTrack: Color,
+    /** A quiet bar in the seven-day chart. */
+    val weekBar: Color,
 )
 
 private fun lightBrand() = BrandColors(
@@ -100,6 +104,8 @@ private fun lightBrand() = BrandColors(
     markClay = Color(0xFFF2C9AE),
     onMarkClay = Color(0xFF3A2114),
     onLime = Color(0xFF0E332C),
+    goalTrack = Color(0xFF2C6A5E),
+    weekBar = Color(0xFFB2CC9E),
 )
 
 private fun darkBrand() = BrandColors(
@@ -129,6 +135,8 @@ private fun darkBrand() = BrandColors(
     markClay = Color(0xFF4E3226),
     onMarkClay = Color(0xFFF4D4C1),
     onLime = Color(0xFF042E26),
+    goalTrack = Color(0xFF2A4A40),
+    weekBar = Color(0xFF3A5346),
 )
 
 val LocalBrandColors = staticCompositionLocalOf { lightBrand() }
