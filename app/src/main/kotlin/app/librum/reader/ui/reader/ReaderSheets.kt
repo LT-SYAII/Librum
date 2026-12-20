@@ -478,8 +478,11 @@ fun SearchSheet(
 @Composable
 fun TranslateSheet(sourceText: String, onDismiss: () -> Unit) {
     var engine by rememberSaveable { mutableIntStateOf(0) }
-    var from by rememberSaveable { mutableStateOf("en") }
-    var to by rememberSaveable { mutableStateOf("id") }
+    val deviceLanguage = remember { java.util.Locale.getDefault().language }
+    var from by rememberSaveable { mutableStateOf("auto") }
+    var to by rememberSaveable {
+        mutableStateOf(if (TranslateLanguages.any { it.tag == deviceLanguage }) deviceLanguage else "en")
+    }
     var result by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var working by remember { mutableStateOf(false) }
@@ -521,7 +524,7 @@ fun TranslateSheet(sourceText: String, onDismiss: () -> Unit) {
                 FilterChip(selected = engine == 0, onClick = { engine = 0 }, label = { Text("Google online") })
                 FilterChip(selected = engine == 1, onClick = { engine = 1 }, label = { Text("ML Kit on device") })
             }
-            LanguageRow("From", from) { from = it }
+            LanguageRow("From", from, auto = true) { from = it }
             LanguageRow("To", to) { to = it }
             if (engine == 1) {
                 Text(
@@ -574,7 +577,7 @@ fun TranslateSheet(sourceText: String, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun LanguageRow(label: String, chosen: String, onPick: (String) -> Unit) {
+private fun LanguageRow(label: String, chosen: String, auto: Boolean = false, onPick: (String) -> Unit) {
     Text(
         label,
         style = MaterialTheme.typography.labelMedium,
@@ -585,6 +588,13 @@ private fun LanguageRow(label: String, chosen: String, onPick: (String) -> Unit)
         Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (auto) {
+            FilterChip(
+                selected = chosen == "auto",
+                onClick = { onPick("auto") },
+                label = { Text("Detect") },
+            )
+        }
         TranslateLanguages.forEach { language ->
             FilterChip(
                 selected = chosen == language.tag,

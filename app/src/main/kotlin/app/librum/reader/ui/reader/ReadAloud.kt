@@ -12,9 +12,9 @@ import androidx.compose.runtime.setValue
 import java.util.Locale
 
 /**
- * Reads a chapter aloud with the platform voice in paragraph-sized chunks. Chunks are large enough
- * that the engine never drops a sentence between utterances, and the range being spoken is reported
- * so the reader can follow along.
+ * Reads a chapter aloud with the platform voice in paragraph-sized chunks. The whole chapter is
+ * queued at once so playback never depends on one callback arriving before the next chunk, and the
+ * range being spoken is reported so the reader can follow along.
  */
 class ReadAloud(context: Context) {
     var speaking: IntRange? by mutableStateOf(null)
@@ -26,51 +26,62 @@ class ReadAloud(context: Context) {
     private var engine: TextToSpeech? = null
     private var ready = false
     private var chunks: List<IntRange> = emptyList()
-    private var index = 0
     private var text = ""
+    private var lastChunk = -1
 
     init {
         engine = TextToSpeech(context.applicationContext) { status ->
             ready = status == TextToSpeech.SUCCESS
-            if (ready) {
-                engine?.language = Locale.getDefault()
-                engine?.setOnUtteranceProgressListener(
-                    object : UtteranceProgressListener() {
-                        override fun onStart(utteranceId: String?) {
-                            val at = utteranceId?.substringAfterLast('-')?.toIntOrNull() ?: return
-                            main.post { if (at == index) speaking = chunks.getOrNull(at) }
-                        }
-
-                        override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
-                            val at = utteranceId?.substringAfterLast('-')?.toIntOrNull() ?: return
-                            main.post {
-                                val chunk = chunks.getOrNull(at) ?: return@post
-                                if (at != index) return@post
-                                speaking = (chunk.first + start) until (chunk.first + end).coerceAtMost(chunk.last + 1)
-                            }
-                        }
-
-                        override fun onDone(utteranceId: String?) {
-                            val at = utteranceId?.substringAfterLast('-')?.toIntOrNull() ?: return
-                            main.post {
-                                // A stale callback from a flushed utterance must not skip the next chunk.
-                                if (at != index) return@post
-                                index++
-                                speak()
-                            }
-                        }
-
-                        @Deprecated("Deprecated in Java")
-                        override fun onError(utteranceId: String?) {
-                            main.post { stop() }
-                        }
-                    },
-                )
+            if (!ready) return@TextToSpeech
+            val voice = engine ?: return@TextToSpeech
+            val device = voice.setLanguage(Locale.getDefault())
+            if (device == TextToSpeech.LANG_MISSING_DATA || device == TextToSpeech.LANG_NOT_SUPPORTED) {
+                voice.setLanguage(Locale.ENGLISH)
             }
+            voice.setOnUtteranceProgressListener(
+                object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {
+                        val at = utteranceId?.substringAfterLast('-')?.toIntOrNull() ?: return
+                        main.post {
+                            if (!playing) return@post
+                            lastChunk = at
+                            speaking = chunks.getOrNull(at)
+                        }
+                    }
+
+                    override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
+                        val at = utteranceId?.substringAfterLast('-')?.toIntOrNull() ?: return
+                        main.post {
+                            val chunk = chunks.getOrNull(at) ?: return@post
+                            if (!playing) return@post
+                            lastChunk = at
+                            speaking = (chunk.first + start) until (chunk.first + end).coerceAtMost(chunk.last + 1)
+                        }
+                    }
+
+                    override fun onDone(utteranceId: String?) {
+                        val at = utteranceId?.substringAfterLast('-')?.toIntOrNull() ?: return
+                        main.post {
+                            if (playing && at >= chunks.lastIndex) {
+                                playing = false
+                                speaking = null
+                            }
+                        }
+                    }
+
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        main.post { stop() }
+                    }
+                },
+            )
         }
     }
 
-    /** Starts at [from] (a character offset) or pauses when already reading. */
+    /**
+     * Starts at [from] (a character offset) or pauses when already reading. Resuming continues
+     * with the chunk that was being spoken instead of restarting the page.
+     */
     fun toggle(from: Int, plain: String) {
         if (playing) {
             pause()
@@ -79,31 +90,33 @@ class ReadAloud(context: Context) {
         if (chunks.isEmpty() || text != plain) {
             text = plain
             chunks = speechChunks(plain)
+            lastChunk = -1
         }
-        index = chunks.indexOfFirst { it.last >= from }.coerceAtLeast(0)
+        if (chunks.isEmpty()) return
+        val containing = chunks.indexOfFirst { it.last >= from }.coerceAtLeast(0)
+        val start = if (lastChunk in containing until chunks.size) lastChunk else containing
         playing = true
-        speak()
+        enqueue(start)
     }
 
-    private fun speak() {
+    private fun enqueue(from: Int) {
+        val engine = engine ?: return
         if (!ready || !playing) return
-        val range = chunks.getOrNull(index) ?: run {
-            stop()
-            return
+        for (index in from until chunks.size) {
+            val mode = if (index == from) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            engine.speak(text.substring(chunks[index]), mode, Bundle(), "chunk-$index")
         }
-        speaking = range
-        engine?.speak(text.substring(range), TextToSpeech.QUEUE_FLUSH, Bundle(), "chunk-$index")
     }
 
     fun pause() {
         playing = false
+        speaking = null
         engine?.stop()
     }
 
     fun stop() {
-        playing = false
-        speaking = null
-        engine?.stop()
+        pause()
+        lastChunk = -1
     }
 
     fun shutdown() {

@@ -1,6 +1,7 @@
 package app.librum.reader.ui.reader
 
 import com.google.mlkit.common.model.DownloadConditions
+import com.google.mlkit.nl.languageid.LanguageIdentification
 import com.google.mlkit.nl.translate.TranslateLanguage
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.TranslatorOptions
@@ -30,7 +31,23 @@ val TranslateLanguages = listOf(
     Language("ar", "Arabic"),
 )
 
-fun languageName(tag: String): String = TranslateLanguages.firstOrNull { it.tag == tag }?.label ?: tag
+fun languageName(tag: String): String =
+    if (tag == "auto") "detected language"
+    else TranslateLanguages.firstOrNull { it.tag == tag }?.label ?: tag
+
+/** The language of a passage, guessed on device; "en" when nothing is clear. */
+suspend fun detectLanguage(text: String): String {
+    val identifier = LanguageIdentification.getClient()
+    try {
+        return suspendCancellableCoroutine { continuation ->
+            identifier.identifyLanguage(text.take(600))
+                .addOnSuccessListener { tag -> if (continuation.isActive) continuation.resume(if (tag == "und") "en" else tag) }
+                .addOnFailureListener { error -> if (continuation.isActive) continuation.resumeWithException(error) }
+        }
+    } finally {
+        identifier.close()
+    }
+}
 
 /** Keeps each web request small; long pages are translated in pieces to avoid rejection. */
 private const val RequestLimit = 1200
@@ -159,9 +176,10 @@ internal fun pieces(text: String, limit: Int): List<String> {
 
 /** Translates on device with ML Kit. The first use of a language pair downloads its model. */
 suspend fun mlkitTranslate(text: String, source: String, target: String): String {
-    val from = TranslateLanguage.fromLanguageTag(source) ?: throw IllegalArgumentException("ML Kit does not support ${languageName(source)}")
+    val detected = if (source == "auto") detectLanguage(text) else source
+    val from = TranslateLanguage.fromLanguageTag(detected) ?: throw IllegalArgumentException("ML Kit does not support ${languageName(detected)}")
     val to = TranslateLanguage.fromLanguageTag(target) ?: throw IllegalArgumentException("ML Kit does not support ${languageName(target)}")
-    if (from == to) throw IllegalArgumentException("Pick two different languages")
+    if (from == to) throw IllegalArgumentException("This page already seems to be in ${languageName(detected)}")
     val translator = Translation.getClient(
         TranslatorOptions.Builder().setSourceLanguage(from).setTargetLanguage(to).build(),
     )
