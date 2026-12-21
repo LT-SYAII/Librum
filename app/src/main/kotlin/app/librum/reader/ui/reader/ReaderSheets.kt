@@ -3,6 +3,8 @@
 package app.librum.reader.ui.reader
 
 import android.content.ClipData
+import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -12,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,9 +30,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -60,10 +66,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.librum.reader.Book
 import app.librum.reader.Library
 import app.librum.reader.data.Face
@@ -487,7 +495,9 @@ fun TranslateSheet(sourceText: String, onDismiss: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var working by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
+    var showOriginal by rememberSaveable { mutableStateOf(false) }
     val clipboard = LocalClipboard.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(engine, from, to, sourceText, attempt) {
@@ -510,38 +520,44 @@ fun TranslateSheet(sourceText: String, onDismiss: () -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
-                .padding(bottom = 24.dp),
+                .padding(bottom = 28.dp),
         ) {
             Text("Translate page", style = MaterialTheme.typography.headlineSmall)
             Text(
-                "${sourceText.length} characters · ${languageName(from)} to ${languageName(to)}",
-                style = MaterialTheme.typography.labelMedium,
+                "${sourceText.length} characters · ${if (from == "auto") "detected language" else languageName(from)} to ${languageName(to)}",
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp),
             )
-            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = engine == 0, onClick = { engine = 0 }, label = { Text("Google online") })
                 FilterChip(selected = engine == 1, onClick = { engine = 1 }, label = { Text("ML Kit on device") })
             }
-            LanguageRow("From", from, auto = true) { from = it }
-            LanguageRow("To", to) { to = it }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { LanguagePicker("From", from, auto = true) { from = it } }
+                Box(Modifier.weight(1f)) { LanguagePicker("To", to) { to = it } }
+            }
             if (engine == 1) {
                 Text(
                     "The first use of a language pair downloads its model.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp),
+                    modifier = Modifier.padding(bottom = 8.dp),
                 )
             }
-            Spacer(Modifier.height(16.dp))
+
             when {
-                working -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Text("Translating…", style = MaterialTheme.typography.bodyMedium)
+                working -> Row(
+                    Modifier.padding(vertical = 28.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Text("Translating the page…", style = MaterialTheme.typography.bodyLarge)
                 }
-                error != null -> Column {
+                error != null -> Column(Modifier.padding(top = 12.dp)) {
                     Text(
                         error!!,
                         style = MaterialTheme.typography.bodyMedium,
@@ -551,25 +567,57 @@ fun TranslateSheet(sourceText: String, onDismiss: () -> Unit) {
                 }
                 result != null -> {
                     Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                     ) {
-                        BasicText(
-                            result!!,
-                            style = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSecondaryContainer),
-                            modifier = Modifier
-                                .heightIn(max = 260.dp)
-                                .verticalScroll(rememberScrollState())
-                                .padding(14.dp),
-                        )
-                    }
-                    TextButton(onClick = {
-                        val translation = result ?: return@TextButton
-                        scope.launch {
-                            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Translation", translation)))
+                        SelectionContainer {
+                            BasicText(
+                                result!!,
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontSize = 17.sp,
+                                    lineHeight = 27.sp,
+                                    letterSpacing = 0.2.sp,
+                                ),
+                                modifier = Modifier
+                                    .heightIn(max = 360.dp)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(18.dp),
+                            )
                         }
-                    }) { Text("Copy translation") }
+                    }
+                    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = {
+                            val translation = result ?: return@TextButton
+                            scope.launch {
+                                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Translation", translation)))
+                            }
+                        }) { Text("Copy") }
+                        TextButton(onClick = {
+                            val translation = result ?: return@TextButton
+                            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, translation)
+                            context.startActivity(Intent.createChooser(send, "Share translation"))
+                        }) { Text("Share") }
+                        TextButton(onClick = { showOriginal = !showOriginal }, modifier = Modifier.weight(1f)) {
+                            Text(if (showOriginal) "Hide original" else "Show original")
+                        }
+                    }
+                    AnimatedVisibility(visible = showOriginal) {
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            BasicText(
+                                sourceText,
+                                style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+                                modifier = Modifier
+                                    .heightIn(max = 220.dp)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(14.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -577,30 +625,36 @@ fun TranslateSheet(sourceText: String, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun LanguageRow(label: String, chosen: String, auto: Boolean = false, onPick: (String) -> Unit) {
-    Text(
-        label,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 12.dp, bottom = 6.dp),
-    )
-    Row(
-        Modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (auto) {
-            FilterChip(
-                selected = chosen == "auto",
-                onClick = { onPick("auto") },
-                label = { Text("Detect") },
+private fun LanguagePicker(label: String, chosen: String, auto: Boolean = false, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }) {
+            Text(
+                "$label: ${if (chosen == "auto") "Detect" else languageName(chosen)}",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
+            Icon(LibrumIcons.ChevronDown, contentDescription = null, modifier = Modifier.size(16.dp))
         }
-        TranslateLanguages.forEach { language ->
-            FilterChip(
-                selected = chosen == language.tag,
-                onClick = { onPick(language.tag) },
-                label = { Text(language.label) },
-            )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (auto) {
+                DropdownMenuItem(
+                    text = { Text("Detect language") },
+                    onClick = {
+                        open = false
+                        onPick("auto")
+                    },
+                )
+            }
+            TranslateLanguages.forEach { language ->
+                DropdownMenuItem(
+                    text = { Text(language.label) },
+                    onClick = {
+                        open = false
+                        onPick(language.tag)
+                    },
+                )
+            }
         }
     }
 }

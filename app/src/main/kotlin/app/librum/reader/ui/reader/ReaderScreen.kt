@@ -192,8 +192,6 @@ fun ReaderScreen(
             if (file != null) preferences.update { it.copy(customFont = file.absolutePath) }
         }
     }
-    val readAloud = remember(context.applicationContext) { ReadAloud(context) }
-    DisposableEffect(readAloud) { onDispose { readAloud.shutdown() } }
 
     val book = books?.firstOrNull { it.id == bookId }
     val pdf = book?.pdf() == true
@@ -201,7 +199,6 @@ fun ReaderScreen(
 
     var section by rememberSaveable { mutableIntStateOf(startSection) }
     var anchor by rememberSaveable { mutableIntStateOf(startAnchor) }
-    LaunchedEffect(section) { readAloud.stop() }
     var chrome by rememberSaveable { mutableStateOf(true) }
     var sheet by rememberSaveable { mutableStateOf("") }
     var finish by rememberSaveable { mutableStateOf(false) }
@@ -271,11 +268,9 @@ fun ReaderScreen(
 
     val style = readerTextStyle(settings, colors)
     val paragraphIndent = (settings.size * 1.4f).sp
-    val speaking = readAloud.speaking
-    val highlights = remember(allMarks, section, speaking) {
+    val highlights = remember(allMarks, section) {
         allMarks.filter { it.book == bookId && it.section == section && !it.bookmark() }
-            .map { Passage(it.start until it.end, HighlightInks[it.color.coerceIn(0, HighlightInks.lastIndex)]) } +
-            listOfNotNull(speaking?.let { Passage(it, Color(0xFFB3C7E6)) })
+            .map { Passage(it.start until it.end, HighlightInks[it.color.coerceIn(0, HighlightInks.lastIndex)]) }
     }
     val chapter = body.takeIf { loadedSection == section && areaWidth > 0 && areaHeight > 0 }
     val scrollText = remember(chapter, highlights, areaWidth, areaHeight, density, colors) {
@@ -491,18 +486,6 @@ fun ReaderScreen(
         }
     }
 
-    // Keep the spoken sentence on screen while reading aloud.
-    LaunchedEffect(speaking, paged, twoUp) {
-        val range = speaking ?: return@LaunchedEffect
-        if (paged) {
-            val at = pages.indexOfLast { it.first <= range.first }.coerceAtLeast(0)
-            pager.animateScrollToPage(if (twoUp) at / 2 else at)
-        } else if (!pdf) {
-            val layout = scrollLayout ?: return@LaunchedEffect
-            scroll.animateScrollTo(layout.getLineTop(layout.getLineForOffset(range.first)).roundToInt())
-        }
-    }
-
     // The reader goes immersive once the controls are hidden; any dialog brings the bars back.
     val view = LocalView.current
     val overlay = sheet.isNotEmpty() || finish || pendingNote != null || translating != null || error != null
@@ -706,10 +689,9 @@ fun ReaderScreen(
                 ReaderControls(
                     container = if (colors.dark) Color(0xFF1F2724) else brand.cardSurface,
                     content = if (colors.dark) colors.ink else brand.ink,
-                    speaking = readAloud.playing,
                     onContents = { sheet = "contents" },
                     onSettings = { sheet = "settings" },
-                    onReadAloud = { chapter?.plain?.let { plain -> readAloud.toggle(anchor, plain) } },
+                    onSearch = if (pdf) null else ({ sheet = "search" }),
                     onPlaces = { sheet = "places" },
                 )
             }
@@ -892,10 +874,9 @@ private fun ReaderTopBar(
 private fun ReaderControls(
     container: Color,
     content: Color,
-    speaking: Boolean,
     onContents: () -> Unit,
     onSettings: () -> Unit,
-    onReadAloud: () -> Unit,
+    onSearch: (() -> Unit)?,
     onPlaces: () -> Unit,
 ) {
     Row(
@@ -923,12 +904,9 @@ private fun ReaderControls(
                 style = TextStyle(color = content, fontFamily = Literata, fontWeight = FontWeight.SemiBold, fontSize = 19.sp),
             )
         }
-        ControlButton(
-            if (speaking) LibrumIcons.Pause else LibrumIcons.Speaker,
-            if (speaking) "Pause reading aloud" else "Read aloud",
-            content,
-            onReadAloud,
-        )
+        if (onSearch != null) {
+            ControlButton(LibrumIcons.Search, "Search in book", content, onSearch)
+        }
         ControlButton(LibrumIcons.Bookmark, "Saved places", content, onPlaces)
     }
 }

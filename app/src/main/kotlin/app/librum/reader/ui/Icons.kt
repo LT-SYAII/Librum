@@ -101,8 +101,6 @@ object LibrumIcons {
     val Download = pen("Download", false, "M12,3.5L12,14.5", "M7.5,10L12,14.5L16.5,10", "M4,16.5L4,18.5Q4,20.5 6,20.5L18,20.5Q20,20.5 20,18.5L20,16.5")
     val Upload = pen("Upload", false, "M12,14.5L12,3.5", "M7.5,8L12,3.5L16.5,8", "M4,16.5L4,18.5Q4,20.5 6,20.5L18,20.5Q20,20.5 20,18.5L20,16.5")
     val CheckSquare = pen("CheckSquare", false, box(4f, 4f, 16f, 16f, 3f), "M8,12.2L10.8,15L16,9")
-    val Speaker = pen("Speaker", false, "M4,9.5L8,9.5L13,5L13,19L8,14.5L4,14.5Z", "M16,8.5Q18,12 16,15.5", "M18.5,6Q22,12 18.5,18")
-    val Pause = pen("Pause", true, "M7,5L10,5L10,19L7,19Z", "M14,5L17,5L17,19L14,19Z")
     val Quote = pen("Quote", false, "M5,6.5L11,6.5L11,12.5Q11,16.5 7,18", "M13,6.5L19,6.5L19,12.5Q19,16.5 15,18")
 
     val Palette = pen(
