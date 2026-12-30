@@ -412,7 +412,12 @@ private fun SavedPlace(mark: Library.Mark, book: Book, onOpen: () -> Unit, onEdi
                             append(mark.quote.trim())
                             if (length > 0) addStyle(SpanStyle(background = ink, color = Color(0xFF1C2020)), 0, length)
                         },
-                        style = TextStyle(fontFamily = Literata, fontSize = 17.sp, lineHeight = 26.sp),
+                        style = TextStyle(
+                            color = colors.onSurface,
+                            fontFamily = Literata,
+                            fontSize = 17.sp,
+                            lineHeight = 26.sp,
+                        ),
                         maxLines = 6,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier

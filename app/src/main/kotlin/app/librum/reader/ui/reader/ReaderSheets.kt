@@ -575,6 +575,7 @@ fun TranslateSheet(sourceText: String, onDismiss: () -> Unit) {
                             BasicText(
                                 result!!,
                                 style = MaterialTheme.typography.bodyLarge.copy(
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     fontSize = 17.sp,
                                     lineHeight = 27.sp,
                                     letterSpacing = 0.2.sp,
