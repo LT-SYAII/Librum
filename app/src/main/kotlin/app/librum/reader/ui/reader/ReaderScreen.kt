@@ -30,6 +30,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -72,6 +73,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -161,7 +163,14 @@ fun ReaderScreen(
 ) {
     val books = store.books.collectAsStateWithLifecycle().value
     val allMarks by store.marks.collectAsStateWithLifecycle()
-    val settings by preferences.settings.collectAsStateWithLifecycle()
+    val prefs = remember(bookId) { preferences.forBook(bookId) }
+    val settings by prefs.settings.collectAsStateWithLifecycle()
+    val revision by store.revision.collectAsStateWithLifecycle()
+    val incognito = remember(revision) { store.options.getBoolean("incognito",false) }
+    var auto by remember { mutableStateOf(false) }
+    var timer by rememberSaveable { mutableStateOf(0L) }
+    val fade = remember { Animatable(1f) }
+    LaunchedEffect(timer) { if(timer>0) { delay((timer-System.currentTimeMillis()).coerceAtLeast(0)); onBack() } }
     val systemDark = isSystemInDarkTheme()
     val colors = remember(settings.palette, systemDark) { readerColors(settings.palette, systemDark) }
     val paper by animateColorAsState(colors.background, tween(320), label = "paper")
@@ -182,14 +191,13 @@ fun ReaderScreen(
             val file = withContext(Dispatchers.IO) {
                 runCatching {
                     context.contentResolver.openInputStream(uri)?.use { input ->
-                        val saved = File(context.filesDir, "fonts/reader-font")
-                        saved.parentFile?.mkdirs()
+                        val saved = File.createTempFile("reader", ".ttf",File(context.filesDir,"fonts").apply { mkdirs() })
                         saved.outputStream().use(input::copyTo)
                         saved
                     }
                 }.getOrNull()
             }
-            if (file != null) preferences.update { it.copy(customFont = file.absolutePath) }
+            if (file != null) prefs.update { it.copy(customFont = file.absolutePath) }
         }
     }
 
@@ -204,6 +212,12 @@ fun ReaderScreen(
     var finish by rememberSaveable { mutableStateOf(false) }
     var pendingNote by remember { mutableStateOf<IntRange?>(null) }
     var translating by remember { mutableStateOf<String?>(null) }
+    var character by remember { mutableStateOf("") }
+    var resume by rememberSaveable { mutableStateOf(false) }
+    var immersive by rememberSaveable { mutableIntStateOf(0) }
+    var pair by rememberSaveable { mutableStateOf("") }
+    var autoOpened by rememberSaveable { mutableStateOf("") }
+    var continuous by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
     var titles by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -224,17 +238,21 @@ fun ReaderScreen(
             section = current.section.coerceIn(0, max(0, current.count - 1))
             anchor = if (startAnchor >= 0) startAnchor else current.anchor
         }
-        store.opened(current.id)
+        resume = !incognito && startSection<0 && current.opened>0 && System.currentTimeMillis()-current.opened>=172800000L && !pdf
+        if(!incognito) store.opened(current.id)
         titles = store.contents(current.id)
     }
 
     // Reading time counts only while this screen is resumed; it is flushed every 20 seconds.
-    if (book != null && error == null && (if (pdf) pdfHeights.isNotEmpty() else loadedSection == section && body != null)) {
+    var words by remember { mutableIntStateOf(0) }
+    if (!incognito && book != null && error == null && (if (pdf) pdfHeights.isNotEmpty() else loadedSection == section && body != null)) {
         LifecycleResumeEffect(bookId) {
             var since = SystemClock.elapsedRealtime()
+            val started = System.currentTimeMillis()
             fun flush() {
                 val now = SystemClock.elapsedRealtime()
-                store.recordTime(bookId, now - since)
+                store.recordTime(bookId, now - since, started, section, words)
+                words=0
                 since = now
             }
             val heartbeat = scope.launch {
@@ -267,14 +285,24 @@ fun ReaderScreen(
     }
 
     val style = readerTextStyle(settings, colors)
-    val paragraphIndent = (settings.size * 1.4f).sp
+    val paragraphIndent = (settings.size * settings.indent).sp
     val highlights = remember(allMarks, section) {
         allMarks.filter { it.book == bookId && it.section == section && !it.bookmark() }
             .map { Passage(it.start until it.end, HighlightInks[it.color.coerceIn(0, HighlightInks.lastIndex)]) }
     }
     val chapter = body.takeIf { loadedSection == section && areaWidth > 0 && areaHeight > 0 }
-    val scrollText = remember(chapter, highlights, areaWidth, areaHeight, density, colors) {
-        chapter?.let { readingText(it, it.plain.indices, highlights, density, areaWidth, areaHeight.toFloat(), colors, indent = paragraphIndent) }
+    LaunchedEffect(section, loadedSection, settings.autoTranslate, settings.pair, chapter != null) {
+        if (settings.autoTranslate && !pdf && chapter != null && loadedSection == section && immersive == 0 &&
+            autoOpened != "$bookId:$section") {
+            val storedPair = settings.pair.ifBlank { "0|auto|en" }
+            if (storedPair != settings.pair) prefs.update { it.copy(pair = storedPair) }
+            pair = storedPair
+            immersive = 2
+            autoOpened = "$bookId:$section"
+        }
+    }
+    val scrollText = remember(chapter, highlights, areaWidth, areaHeight, density, colors,paragraphIndent,settings.gap) {
+        chapter?.let { readingText(it, it.plain.indices, highlights, density, areaWidth, areaHeight.toFloat(), colors, indent = paragraphIndent,gap=settings.gap) }
     }
     var scrollLayout by remember(scrollText, style, paged) { mutableStateOf<TextLayoutResult?>(null) }
     var pages by remember(scrollText, style, paged, layoutDirection) { mutableStateOf<List<IntRange>>(emptyList()) }
@@ -289,11 +317,14 @@ fun ReaderScreen(
 
     fun savePosition(index: Int, offset: Int) {
         val current = book ?: return
+        if(!pdf && index==section && offset>anchor && anchor>=0 && offset<= (chapter?.plain?.length ?: 0)) {
+            words += Regex("\\S+").findAll(chapter!!.plain.substring(anchor,offset)).count()
+        }
         section = index
         anchor = offset
         val extent = if (pdf) 10_000 else chapter?.plain?.length ?: 0
         val percent = (100 * bookProgress(index, offset, extent, current.count)).toInt().coerceAtMost(99)
-        store.savePosition(current, index, offset, percent)
+        if(!incognito) store.savePosition(current, index, offset, percent)
     }
 
     fun jump(target: Int, at: Int) {
@@ -304,7 +335,7 @@ fun ReaderScreen(
         anchor = at
         jumpRequest++
         // Persist at once so leaving straight after a jump still remembers the new place.
-        if (at != Int.MAX_VALUE) store.savePosition(current, index, at, index * 100 / current.count.coerceAtLeast(1))
+        if (!incognito && at != Int.MAX_VALUE) store.savePosition(current, index, at, index * 100 / current.count.coerceAtLeast(1))
     }
 
     fun pageTextForTranslation(): String {
@@ -333,7 +364,8 @@ fun ReaderScreen(
         when (command) {
             "highlight" -> store.change { it.mark(current.id, index, start, end, text.substring(start, end), null, color) }
             "note" -> pendingNote = start until end
-            "translate" -> translating = pageTextForTranslation()
+            "translate" -> translating = text.substring(start,end)
+            "character" -> { character=text.substring(start,end); sheet="journal" }
         }
         selection.clear()
     }
@@ -377,7 +409,11 @@ fun ReaderScreen(
                 paged -> {
                     val target = pager.settledPage + direction
                     when {
-                        target in leaves.indices -> pager.animateScrollToPage(target)
+                        target in leaves.indices -> when(settings.motion) {
+                            0 -> pager.animateScrollToPage(target)
+                            1 -> try { fade.animateTo(0f,tween(110)); pager.scrollToPage(target); fade.animateTo(1f,tween(130)) } finally { fade.snapTo(1f) }
+                            else -> pager.scrollToPage(target)
+                        }
                         direction > 0 && section < last -> jump(section + 1, 0)
                         direction > 0 -> finish = true
                         section > 0 -> jump(section - 1, Int.MAX_VALUE)
@@ -402,9 +438,12 @@ fun ReaderScreen(
         when {
             selection.active -> selection.clear()
             width <= 0f -> chrome = !chrome
-            x < width * 0.28f -> turn(-1)
-            x > width * 0.72f -> turn(1)
-            else -> chrome = !chrome
+            auto -> auto=false
+            else -> when(settings.taps[if(x<width*0.28f) 0 else if(x>width*0.72f) 2 else 1]) {
+                'P' -> turn(-1)
+                'N' -> turn(1)
+                else -> chrome=!chrome
+            }
         }
     }
 
@@ -488,7 +527,20 @@ fun ReaderScreen(
 
     // The reader goes immersive once the controls are hidden; any dialog brings the bars back.
     val view = LocalView.current
-    val overlay = sheet.isNotEmpty() || finish || pendingNote != null || translating != null || error != null
+    val overlay = sheet.isNotEmpty() || finish || pendingNote != null || translating != null || error != null || resume || immersive!=0
+    var foreground by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) { foreground=true; onPauseOrDispose { foreground=false } }
+    LaunchedEffect(auto,foreground,overlay,selection.active,scrollLayout,settings.speed,paged) {
+        if(!auto || !foreground || overlay || selection.active || scrollLayout==null || paged) return@LaunchedEffect
+        val layout=scrollLayout ?: return@LaunchedEffect
+        var ticks=0
+        while(scroll.canScrollForward) {
+            delay(32)
+            if(!scroll.isScrollInProgress) scroll.scrollBy(settings.speed*density.density*0.032f)
+            if(++ticks%30==0) savePosition(section,layout.getLineStart(layout.getLineForVerticalPosition(scroll.value.toFloat())))
+        }
+        if(section+1<(book?.count ?: 0)) jump(section+1,0) else auto=false
+    }
     DisposableEffect(view) { onDispose { setSystemBars(view, shown = true, darkIcons = !systemDark) } }
     LaunchedEffect(view, chrome, overlay, colors.dark) { setSystemBars(view, chrome || overlay, darkIcons = !colors.dark) }
     DisposableEffect(view, settings.keepAwake) {
@@ -548,6 +600,7 @@ fun ReaderScreen(
         val index = section.coerceIn(0, last)
         val progress = bookProgress(index, anchor, if (pdf) 10_000 else chapter?.plain?.length ?: 0, count)
         val saved = bookmarkHere() != null
+        if(!pdf) PageTexture(settings)
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val column = minOf(maxWidth, 640.dp)
             Box(
@@ -613,7 +666,7 @@ fun ReaderScreen(
                             ) }
                             paged && text != null && loaded != null -> HorizontalPager(
                                 state = pager,
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier.fillMaxSize().graphicsLayer { alpha=fade.value },
                                 beyondViewportPageCount = 1,
                                 userScrollEnabled = !selection.active,
                                 key = { it },
@@ -621,8 +674,8 @@ fun ReaderScreen(
                                 val leaf = leaves.getOrNull(page) ?: return@HorizontalPager
                                 Row(Modifier.fillMaxSize()) {
                                     leaf.forEach { range ->
-                                        val pageText = remember(loaded, range, highlights, pageWidth, areaHeight, density, colors) {
-                                            readingText(loaded, range, highlights, density, pageWidth, areaHeight.toFloat(), colors, indent = paragraphIndent)
+                                        val pageText = remember(loaded, range, highlights, pageWidth, areaHeight, density, colors,paragraphIndent,settings.gap) {
+                                            readingText(loaded, range, highlights, density, pageWidth, areaHeight.toFloat(), colors, indent = paragraphIndent,gap=settings.gap)
                                         }
                                         Box(Modifier.weight(1f)) {
                                             SelectableText(
@@ -634,6 +687,7 @@ fun ReaderScreen(
                                                 paper = paper,
                                                 onTap = { x, width -> tap(x, width) },
                                                 onAction = { act(it, range.first) },
+                                                focusY = if(settings.focus) areaHeight*0.4f else null,
                                             )
                                         }
                                     }
@@ -648,6 +702,7 @@ fun ReaderScreen(
                                     ink = ink,
                                     paper = paper,
                                     onLayout = { scrollLayout = it },
+                                    focusY = if(settings.focus) scroll.value+areaHeight*0.4f else null,
                                     onTap = { x, width -> tap(x, width) },
                                     onAction = { act(it, 0) },
                                 )
@@ -700,7 +755,11 @@ fun ReaderScreen(
                 percent = (progress * 100).toInt().coerceAtMost(99),
                 left = buildString {
                     append((progress * 100).toInt().coerceAtMost(99)).append('%')
-                    estimatedMinutesLeft(current.percent, byBook[current.id] ?: 0L)?.let { append(" · ").append(it).append(" min left") }
+                    if (incognito) append(" · Incognito")
+                    if(auto) append(" · Tap to pause") else if(!pdf && chapter!=null) {
+                        val remaining = remember(chapter,anchor) { Regex("\\S+").findAll(chapter.plain.drop(anchor.coerceAtLeast(0))).count() }
+                        append(" · ~${(remaining+199)/200} min in chapter")
+                    } else estimatedMinutesLeft(current.percent, byBook[current.id] ?: 0L)?.let { append(" · ").append(it).append(" min left") }
                 },
                 right = if (pdf) "Page ${index + 1} of $count" else "Chapter ${index + 1} of $count",
                 paper = paper,
@@ -715,16 +774,23 @@ fun ReaderScreen(
                 settings = settings,
                 pdf = pdf,
                 colors = colors,
-                onChange = { next -> preferences.update { next } },
+                onChange = { next -> if(next.flow==Flow.PAGED) auto=false; prefs.update { next } },
+                onTools = { if(it=="translate") translating=pageTextForTranslation() else sheet=it; if(it=="translate") sheet="" },
                 onPickFont = {
                     fontPicker.launch(arrayOf("font/ttf", "font/otf", "application/x-font-ttf", "application/octet-stream"))
                 },
                 onDismiss = { sheet = "" },
             )
+            "tools" -> ReadingTools(prefs, settings, pdf, auto, timer, { enabled ->
+                if (enabled) prefs.update { it.copy(flow = Flow.SCROLL) }
+                auto = enabled
+            }, { timer = if (it == 0) 0L else System.currentTimeMillis() + it * 60_000L }) { sheet = "" }
+            "journal" -> BookJournal(store,current,index,character,settings.spoiler) { character=""; sheet="" }
             "contents" -> ContentsSheet(
                 book = current,
                 chapters = titles,
                 current = section,
+                spoiler = settings.spoiler,
                 onPick = { page ->
                     sheet = ""
                     jump(page, 0)
@@ -754,8 +820,30 @@ fun ReaderScreen(
                 onDismiss = { sheet = "" },
             )
         }
+        if(resume && chapter!=null) ResumePanel(chapter.plain,anchor) { resume=false }
         translating?.let { source ->
-            TranslateSheet(source) { translating = null }
+            TranslateSheet(
+                sourceText = source,
+                onDismiss = { translating = null },
+                pageText = pageTextForTranslation(),
+                onImmersive = { mode, choice, next ->
+                    pair = choice
+                    prefs.update { it.copy(pair = choice) }
+                    immersive = mode
+                    continuous = next
+                    translating = null
+                },
+                store = store,
+                bookId = bookId,
+                section = index,
+            )
+        }
+        if(immersive!=0 && chapter!=null) key(section) {
+            ParallelReader(store,current,index,chapter.plain,anchor,pair,immersive,settings,colors,
+                { savePosition(index,it) },{ immersive=0; autoOpened="$bookId:$section"; jumpRequest++ },{
+                    if(!continuous) immersive=0
+                    jump(index+1,0)
+                })
         }
         pendingNote?.let { range ->
             val quote = body?.plain?.substring(range.first.coerceAtLeast(0), (range.last + 1).coerceAtMost(body?.plain?.length ?: 0)).orEmpty()

@@ -35,7 +35,7 @@ public final class Library extends SQLiteOpenHelper {
     }
 
     Library(Context context) {
-        super(context, "librum.db", null, 2);
+        super(context, "librum.db", null, 3);
         this.context = context;
         setWriteAheadLoggingEnabled(true);
     }
@@ -65,6 +65,7 @@ public final class Library extends SQLiteOpenHelper {
         db.execSQL(
                 "CREATE TABLE activity(book TEXT REFERENCES books(id) ON DELETE CASCADE, day TEXT,"
                         + " millis INTEGER,PRIMARY KEY(book,day))");
+        addReadingData(db);
         db.execSQL("INSERT INTO shelves VALUES ('Librum originals')");
         String[] titles = {"The Tide Ledger", "A Map of Unlit Windows", "The Orchard After Snow"};
         String[] ids = {"tide", "windows", "orchard"};
@@ -84,6 +85,19 @@ public final class Library extends SQLiteOpenHelper {
         if (oldVersion < 2) {
             db.execSQL("ALTER TABLE marks ADD COLUMN color INTEGER NOT NULL DEFAULT 0");
         }
+        if (oldVersion < 3) addReadingData(db);
+    }
+
+    private static void addReadingData(SQLiteDatabase db) {
+        db.execSQL("ALTER TABLE books ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}'");
+        db.execSQL("ALTER TABLE books ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0");
+        db.execSQL("ALTER TABLE books ADD COLUMN removed INTEGER NOT NULL DEFAULT 0");
+        db.execSQL("ALTER TABLE books ADD COLUMN changed INTEGER NOT NULL DEFAULT 0");
+        db.execSQL("UPDATE books SET changed=opened");
+        db.execSQL("CREATE TABLE sessions(book TEXT REFERENCES books(id) ON DELETE CASCADE, started INTEGER, duration INTEGER, section INTEGER, words INTEGER, PRIMARY KEY(book,started))");
+        db.execSQL("CREATE TABLE completions(book TEXT REFERENCES books(id) ON DELETE CASCADE, stamp INTEGER)");
+        db.execSQL("CREATE TRIGGER completed AFTER UPDATE OF status ON books WHEN NEW.status=2 AND OLD.status!=2 BEGIN INSERT INTO completions VALUES(NEW.id,CAST(strftime('%s','now') AS INTEGER)*1000); END");
+        db.execSQL("CREATE TABLE journal(id INTEGER PRIMARY KEY, book TEXT REFERENCES books(id) ON DELETE CASCADE, section INTEGER, kind TEXT, term TEXT, detail TEXT, stamp INTEGER)");
     }
 
     public File directory(String id) {
@@ -228,15 +242,15 @@ public final class Library extends SQLiteOpenHelper {
         String reset = status == Book.UNREAD ? ",section=0,anchor=0,percent=0,opened=0" : "";
         getWritableDatabase()
                 .execSQL(
-                        "UPDATE books SET status=?" + reset + " WHERE id=?",
-                        new Object[] {status, id});
+                        "UPDATE books SET status=?,changed=?" + reset + " WHERE id=?",
+                        new Object[] {status, System.currentTimeMillis(), id});
     }
 
     public void position(String id, int section, int anchor, int percent) {
         getWritableDatabase()
                 .execSQL(
-                        "UPDATE books SET section=?,anchor=?,percent=? WHERE id=?",
-                        new Object[] {section, anchor, percent, id});
+                        "UPDATE books SET section=?,anchor=?,percent=?,changed=? WHERE id=?",
+                        new Object[] {section, anchor, percent, System.currentTimeMillis(), id});
     }
 
     public void remove(String id) {

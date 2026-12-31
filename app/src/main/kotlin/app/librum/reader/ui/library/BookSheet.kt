@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
@@ -44,6 +45,13 @@ import androidx.compose.ui.unit.dp
 import app.librum.reader.Book
 import app.librum.reader.ui.LibrumIcons
 import app.librum.reader.ui.location
+import app.librum.reader.data.favorite
+import app.librum.reader.data.pinned
+import app.librum.reader.data.series
+import app.librum.reader.data.genre
+import app.librum.reader.data.synopsis
+import app.librum.reader.data.rating
+import app.librum.reader.data.seriesIndex
 
 /** Everything you can do with a book without opening it. */
 @Composable
@@ -58,6 +66,9 @@ fun BookSheet(
     onRemove: () -> Unit,
     onNewShelf: () -> Unit,
     onEdit: () -> Unit,
+    onFavorite: () -> Unit = {},
+    onPin: () -> Unit = {},
+    onPrivate: () -> Unit = {},
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -87,6 +98,27 @@ fun BookSheet(
                 }
             }
 
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(book.favorite(), { onFavorite() }, { Text("Favorite") },
+                    leadingIcon = { Icon(LibrumIcons.Star, null, Modifier.size(16.dp)) })
+                FilterChip(book.pinned(), { onPin() }, { Text("Pin to top") },
+                    leadingIcon = { Icon(LibrumIcons.Pin, null, Modifier.size(16.dp)) })
+            }
+            val series = book.series()
+            val genre = book.genre()
+            val notes = book.synopsis()
+            if (series.isNotBlank() || genre.isNotBlank() || notes.isNotBlank() || book.rating() > 0) {
+                Column(Modifier.padding(top = 12.dp)) {
+                    val heading = listOfNotNull(
+                        series.takeIf { it.isNotBlank() }?.let { "$it${if (book.seriesIndex() > 0) " #${book.seriesIndex()}" else ""}" },
+                        genre.takeIf { it.isNotBlank() },
+                        book.rating().takeIf { it > 0 }?.let { "Rated $it/5" },
+                    ).joinToString(" · ")
+                    if (heading.isNotBlank()) Text(heading, style = MaterialTheme.typography.labelLarge)
+                    if (notes.isNotBlank()) Text(notes, style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
             val finished = book.status == Book.FINISHED
             Text(
                 when {
@@ -177,6 +209,14 @@ fun BookSheet(
                 Text("Edit details")
             }
             TextButton(
+                onClick = onPrivate,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(LibrumIcons.Pin, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(if (book.hidden) "Remove from private shelf" else "Move to private shelf")
+            }
+            TextButton(
                 onClick = onRemove,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
@@ -195,10 +235,7 @@ fun RemoveDialog(book: Book, onDismiss: () -> Unit, onConfirm: () -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text("Remove “${book.title}”?") },
         text = {
-            Text(
-                "This removes the library copy with its saved places and reading history. " +
-                    "The original file stays where it is.",
-            )
+            Text("This moves the book to Recently deleted with its saved places and history. You can restore it from Library options. The original file stays where it is.")
         },
         confirmButton = {
             TextButton(
@@ -211,14 +248,22 @@ fun RemoveDialog(book: Book, onDismiss: () -> Unit, onConfirm: () -> Unit) {
 }
 
 @Composable
-fun EditBookDialog(book: Book, onChangeCover: () -> Unit, onSave: (String, String) -> Unit, onDismiss: () -> Unit) {
+fun EditBookDialog(
+    book: Book, onChangeCover: () -> Unit, onSave: (String, String) -> Unit, onDismiss: () -> Unit,
+    onSaveExtra: (String, Int, String, String, Int) -> Unit = { _, _, _, _, _ -> },
+) {
     var title by rememberSaveable(book.id) { mutableStateOf(book.title) }
     var author by rememberSaveable(book.id) { mutableStateOf(book.author) }
+    var series by rememberSaveable(book.id) { mutableStateOf(book.series()) }
+    var index by rememberSaveable(book.id) { mutableStateOf(book.seriesIndex().takeIf { it > 0 }?.toString().orEmpty()) }
+    var genre by rememberSaveable(book.id) { mutableStateOf(book.genre()) }
+    var synopsis by rememberSaveable(book.id) { mutableStateOf(book.synopsis()) }
+    var rating by rememberSaveable(book.id) { mutableIntStateOf(book.rating()) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit details") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it.take(120) },
@@ -231,9 +276,25 @@ fun EditBookDialog(book: Book, onChangeCover: () -> Unit, onSave: (String, Strin
                     onValueChange = { author = it.take(80) },
                     singleLine = true,
                     label = { Text("Author") },
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 )
-                TextButton(onClick = onChangeCover, modifier = Modifier.padding(top = 8.dp)) {
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(series, { series = it.take(80) }, Modifier.weight(1f), label = { Text("Series") }, singleLine = true)
+                    OutlinedTextField(index, { index = it.filter(Char::isDigit).take(3) }, Modifier.width(78.dp),
+                        label = { Text("Book #") }, singleLine = true)
+                }
+                OutlinedTextField(genre, { genre = it.take(40) }, Modifier.fillMaxWidth().padding(top = 8.dp),
+                    label = { Text("Genre") }, singleLine = true)
+                OutlinedTextField(synopsis, { synopsis = it.take(800) }, Modifier.fillMaxWidth().padding(top = 8.dp),
+                    label = { Text("Synopsis or private note") }, minLines = 2, maxLines = 4)
+                Text("Personal rating: ${if (rating == 0) "None" else "$rating / 5"}", Modifier.padding(top = 12.dp),
+                    style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    (0..5).forEach { value ->
+                        FilterChip(value == rating, { rating = value }, { Text(if (value == 0) "None" else value.toString()) })
+                    }
+                }
+                TextButton(onClick = onChangeCover, modifier = Modifier.padding(top = 4.dp)) {
                     Icon(LibrumIcons.Palette, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Choose a cover image")
@@ -241,7 +302,10 @@ fun EditBookDialog(book: Book, onChangeCover: () -> Unit, onSave: (String, Strin
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(title.trim(), author.trim()) }, enabled = title.isNotBlank() && author.isNotBlank()) {
+            TextButton(onClick = {
+                onSave(title.trim(), author.trim())
+                onSaveExtra(series.trim(), index.toIntOrNull() ?: 0, genre.trim(), synopsis.trim(), rating)
+            }, enabled = title.isNotBlank() && author.isNotBlank()) {
                 Text("Save")
             }
         },

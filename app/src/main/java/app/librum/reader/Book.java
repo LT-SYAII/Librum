@@ -8,6 +8,9 @@ public final class Book {
     public final String id, title, author, format, cover, shelf;
     public final int count, section, anchor, percent, status, design;
     public final long opened, added;
+    public final long removed, changed;
+    public final boolean hidden;
+    public final String metadata;
 
     Book(Cursor c) {
         id = c.getString(c.getColumnIndexOrThrow("id"));
@@ -24,6 +27,10 @@ public final class Book {
         design = c.getInt(c.getColumnIndexOrThrow("design"));
         opened = c.getLong(c.getColumnIndexOrThrow("opened"));
         added = c.getLong(c.getColumnIndexOrThrow("added"));
+        removed = c.getLong(c.getColumnIndexOrThrow("removed"));
+        changed = c.getLong(c.getColumnIndexOrThrow("changed"));
+        hidden = c.getInt(c.getColumnIndexOrThrow("hidden")) != 0;
+        metadata = c.getString(c.getColumnIndexOrThrow("metadata"));
     }
 
     public boolean pdf() {

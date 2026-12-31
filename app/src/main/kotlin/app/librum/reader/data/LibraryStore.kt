@@ -37,6 +37,16 @@ class LibraryStore(context: Context) {
     /** Null until the first database read; an empty list means a loaded, empty library. */
     private val _books = MutableStateFlow<List<Book>?>(null)
     val books: StateFlow<List<Book>?> = _books.asStateFlow()
+    val trash = MutableStateFlow<List<Book>>(emptyList())
+    val privateShelf = MutableStateFlow(false)
+    val activity = MutableStateFlow<List<ReadingDay>>(emptyList())
+    val sessions = MutableStateFlow<List<Session>>(emptyList())
+    val completions = MutableStateFlow<List<Pair<String,Long>>>(emptyList())
+    val journal = MutableStateFlow<List<Entry>>(emptyList())
+    val options = app.getSharedPreferences("library", 0)
+    private val preferencesRevision = MutableStateFlow(0)
+    val revision = preferencesRevision.asStateFlow()
+    private val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> preferencesRevision.value++ }
 
     private val _shelves = MutableStateFlow<List<String>>(emptyList())
     val shelves: StateFlow<List<String>> = _shelves.asStateFlow()
@@ -58,6 +68,7 @@ class LibraryStore(context: Context) {
     val notices: ReceiveChannel<Notice> = _notices
 
     init {
+        options.registerOnSharedPreferenceChangeListener(listener)
         refresh()
     }
 
@@ -66,9 +77,18 @@ class LibraryStore(context: Context) {
     }
 
     private fun reload() {
+        val all = db.books()
+        trash.value = all.filter { it.removed != 0L && (!it.hidden || privateShelf.value) }.sortedByDescending { it.removed }
+        val visible = if (privateShelf.value) all.filter { it.removed == 0L && it.hidden }
+            else all.filter { it.removed == 0L && !it.hidden }
+        val ids = visible.map { it.id }.toSet()
         _shelves.value = db.shelves()
-        _marks.value = db.marks(null, null)
-        _books.value = db.books()
+        _marks.value = db.marks(null, null).filter { it.book in ids }
+        journal.value = db.rows("SELECT * FROM journal ORDER BY stamp DESC") {
+            Entry(getLong(0), getString(1), getInt(2), getString(3), getString(4), getString(5), getLong(6))
+        }.filter { it.book in ids }
+        _books.value = visible
+        loadStats(ids)
         ContinueWidget.refresh(app)
     }
 
@@ -81,13 +101,44 @@ class LibraryStore(context: Context) {
     }
 
     fun refreshStats() {
-        scope.launch(io) {
-            _daily.value = db.dailyTotals()
-            _byBook.value = db.bookTotals()
-        }
+        scope.launch(io) { loadStats(_books.value.orEmpty().map { it.id }.toSet()) }
     }
 
-    fun import(files: List<Uri>) {
+    private fun loadStats(ids: Set<String>) {
+        val days = db.rows("SELECT book,day,millis FROM activity ORDER BY day DESC") {
+            ReadingDay(getString(0),getString(1),getLong(2))
+        }.filter { it.book in ids }
+        activity.value = days
+        _daily.value = days.groupBy { it.day }.mapValues { it.value.sumOf(ReadingDay::millis) }
+        _byBook.value = days.groupBy { it.book }.mapValues { it.value.sumOf(ReadingDay::millis) }
+        sessions.value = db.rows("SELECT * FROM sessions ORDER BY started DESC") {
+            Session(getString(0),getLong(1),getLong(2),getInt(3),getInt(4))
+        }.filter { it.book in ids }
+        completions.value = db.rows("SELECT * FROM completions ORDER BY stamp DESC") { getString(0) to getLong(1) }.filter { it.first in ids }
+    }
+
+    fun setPrivate(open: Boolean) {
+        privateShelf.value = open
+        if (!open) {
+            _books.value = _books.value?.filterNot { it.hidden }
+            trash.value = emptyList()
+            journal.value = emptyList()
+            _marks.value = emptyList()
+            sessions.value = emptyList()
+            activity.value = emptyList()
+        }
+        refresh()
+    }
+
+    fun entry(book: String, section: Int, kind: String, term: String, detail: String) = change {
+        it.writableDatabase.execSQL("INSERT INTO journal(book,section,kind,term,detail,stamp) VALUES(?,?,?,?,?,?)",
+            arrayOf(book,section,kind,term,detail,System.currentTimeMillis()))
+    }
+
+    fun notify(message: String) { scope.launch { _notices.send(Notice(message)) } }
+    suspend fun <T> exclusive(block: (Library) -> T): T = withContext(io) { block(db) }
+
+    fun import(files: List<Uri>, announceUnchanged: Boolean = true) {
         if (files.isEmpty() || !_importProgress.compareAndSet(null, 0 to files.size)) return
         scope.launch(io) {
             val lines = mutableListOf<String>()
@@ -101,7 +152,8 @@ class LibraryStore(context: Context) {
             }
             reload()
             _importProgress.value = null
-            _notices.send(Notice(lines.joinToString("\n")))
+            val shown = if (announceUnchanged) lines else lines.filterNot { it.endsWith("is already in your library.") }
+            if (shown.isNotEmpty()) _notices.send(Notice(shown.joinToString("\n")))
         }
     }
 
@@ -118,7 +170,13 @@ class LibraryStore(context: Context) {
 
     fun setStatus(book: String, status: Int) = change { it.status(book, status) }
 
-    fun remove(book: String) = change { it.remove(book) }
+    fun remove(book: String) = change { it.writableDatabase.execSQL("UPDATE books SET removed=? WHERE id=?", arrayOf(System.currentTimeMillis(),book)) }
+    fun restoreBook(book: Book) = change { it.writableDatabase.execSQL("UPDATE books SET removed=0 WHERE id=?", arrayOf(book.id)) }
+    fun purgeBook(book: Book) = change { it.remove(book.id) }
+    fun editMeta(book: String, change: (org.json.JSONObject) -> Unit) = change { it.editMetadata(book, change) }
+    fun setHidden(book: String, hidden: Boolean) = change {
+        it.writableDatabase.execSQL("UPDATE books SET hidden=?,changed=? WHERE id=?", arrayOf(if (hidden) 1 else 0, System.currentTimeMillis(), book))
+    }
 
     fun opened(book: String) = change { it.opened(book) }
 
@@ -171,10 +229,15 @@ class LibraryStore(context: Context) {
         }
     }
 
-    fun recordTime(book: String, elapsedMillis: Long) {
+    fun recordTime(book: String, elapsedMillis: Long, started: Long, section: Int, words: Int) {
         if (elapsedMillis <= 0) return
         val end = System.currentTimeMillis()
-        scope.launch(io) { db.recordTime(book, elapsedMillis, end) }
+        scope.launch(io) {
+            db.recordTime(book, elapsedMillis, end)
+            db.writableDatabase.execSQL("INSERT OR IGNORE INTO sessions VALUES(?,?,0,?,0)", arrayOf(book,started,section))
+            db.writableDatabase.execSQL("UPDATE sessions SET duration=duration+?,section=?,words=words+? WHERE book=? AND started=?",
+                arrayOf(elapsedMillis,section,words,book,started))
+        }
     }
 
     fun directory(book: String): File = db.directory(book)
@@ -184,3 +247,10 @@ class LibraryStore(context: Context) {
 
     suspend fun contents(book: String): List<String> = withContext(io) { db.contents(book) }
 }
+
+data class ReadingDay(val book:String,val day:String,val millis:Long)
+data class Session(val book:String,val started:Long,val duration:Long,val section:Int,val words:Int)
+data class Entry(val id:Long,val book:String,val section:Int,val kind:String,val term:String,val detail:String,val stamp:Long)
+
+private fun <T> Library.rows(sql:String, read:android.database.Cursor.()->T):List<T> =
+    readableDatabase.rawQuery(sql,null).use { cursor -> buildList { while(cursor.moveToNext()) add(cursor.read()) } }

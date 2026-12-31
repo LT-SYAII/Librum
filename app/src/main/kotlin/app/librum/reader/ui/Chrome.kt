@@ -54,6 +54,7 @@ fun LibrumNavigationBar(
     destinations: List<NavDestination>,
     current: String?,
     badges: Map<String, Int> = emptyMap(),
+    minimal: Boolean = false,
     onSelect: (String) -> Unit,
 ) {
     val brand = LocalBrandColors.current
@@ -69,6 +70,7 @@ fun LibrumNavigationBar(
                         destination = destination,
                         active = current == destination.route,
                         badge = badges[destination.route] ?: 0,
+                        minimal = minimal,
                         modifier = Modifier.weight(1f),
                         onClick = { onSelect(destination.route) },
                     )
@@ -84,6 +86,7 @@ fun LibrumNavigationRail(
     destinations: List<NavDestination>,
     current: String?,
     badges: Map<String, Int> = emptyMap(),
+    minimal: Boolean = false,
     onSelect: (String) -> Unit,
 ) {
     val brand = LocalBrandColors.current
@@ -108,6 +111,7 @@ fun LibrumNavigationRail(
                         destination = destination,
                         active = current == destination.route,
                         badge = badges[destination.route] ?: 0,
+                        minimal = minimal,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { onSelect(destination.route) },
                     )
@@ -123,6 +127,7 @@ private fun NavigationItem(
     destination: NavDestination,
     active: Boolean,
     badge: Int,
+    minimal: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -154,7 +159,7 @@ private fun NavigationItem(
             BadgedBox(badge = { if (badge > 0) Badge { Text(if (badge > 99) "99+" else badge.toString()) } }) {
             Icon(
                 destination.icon,
-                contentDescription = null,
+                contentDescription = destination.label,
                 tint = tint,
                 modifier = Modifier.size(22.dp).graphicsLayer {
                     scaleX = scale
@@ -163,13 +168,15 @@ private fun NavigationItem(
             )
         }
         }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            destination.label,
-            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.sp),
-            color = if (active) brand.ink else brand.muted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (!minimal) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                destination.label,
+                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.sp),
+                color = if (active) brand.ink else brand.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }

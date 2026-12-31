@@ -249,17 +249,60 @@ val LibrumShapes = Shapes(
 
 private fun brand(dark: Boolean) = if (dark) darkBrand() else lightBrand()
 
+private fun brand(dark: Boolean, accent: Int): BrandColors {
+    val base = brand(dark)
+    return when (accent) {
+        1 -> base.copy(
+            pine = if (dark) Color(0xFFB4D8A0) else Color(0xFF3D6B35),
+            desk = if (dark) base.desk else Color(0xFF3D6B35),
+            progressFill = if (dark) Color(0xFFB4D8A0) else Color(0xFF3D6B35),
+            weekBar = if (dark) Color(0xFF8EB47E) else Color(0xFF6E9A61),
+        )
+        2 -> base.copy(
+            pine = if (dark) Color(0xFFFFB59A) else Color(0xFF8A4B32),
+            desk = if (dark) base.desk else Color(0xFF8A4B32),
+            progressFill = if (dark) Color(0xFFFFB59A) else Color(0xFF8A4B32),
+            weekBar = if (dark) Color(0xFFC48A72) else Color(0xFFB88265),
+        )
+        else -> base
+    }
+}
+
+private fun withAccent(scheme: ColorScheme, dark: Boolean, accent: Int): ColorScheme = when (accent) {
+    1 -> scheme.copy(
+        primary = if (dark) Color(0xFFB4D8A0) else Color(0xFF3D6B35),
+        onPrimary = if (dark) Color(0xFF1F3615) else Color.White,
+        primaryContainer = if (dark) Color(0xFF2F5223) else Color(0xFFD5EBC2),
+        onPrimaryContainer = if (dark) Color(0xFFD2EFC0) else Color(0xFF0D2008),
+        secondaryContainer = if (dark) Color(0xFF2F3F2A) else Color(0xFFD8E8D0),
+        onSecondaryContainer = if (dark) Color(0xFFD5E8CD) else Color(0xFF12210C),
+        surfaceTint = if (dark) Color(0xFFB4D8A0) else Color(0xFF3D6B35),
+    )
+    2 -> scheme.copy(
+        primary = if (dark) Color(0xFFFFB59A) else Color(0xFF8A4B32),
+        onPrimary = if (dark) Color(0xFF56200B) else Color.White,
+        primaryContainer = if (dark) Color(0xFF6E3420) else Color(0xFFFFDBC8),
+        onPrimaryContainer = if (dark) Color(0xFFFFDBC8) else Color(0xFF37140A),
+        secondaryContainer = if (dark) Color(0xFF4E3226) else Color(0xFFF7DCCF),
+        onSecondaryContainer = if (dark) Color(0xFFF4D4C1) else Color(0xFF31170D),
+        surfaceTint = if (dark) Color(0xFFFFB59A) else Color(0xFF8A4B32),
+    )
+    else -> scheme
+}
+
 @Composable
 fun LibrumTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     wallpaperColors: Boolean = false,
+    accent: Int = 0,
     content: @Composable () -> Unit,
 ) {
-    val scheme = if (wallpaperColors && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    val baseScheme = if (wallpaperColors && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         val context = LocalContext.current
         if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     } else if (darkTheme) DarkScheme else LightScheme
-    CompositionLocalProvider(LocalBrandColors provides brand(darkTheme)) {
+    val scheme = withAccent(baseScheme, darkTheme, accent)
+    CompositionLocalProvider(LocalBrandColors provides brand(darkTheme, accent)) {
         MaterialTheme(colorScheme = scheme, typography = LibrumTypography, shapes = LibrumShapes, content = content)
     }
 }

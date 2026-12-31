@@ -180,7 +180,7 @@ public final class BookFiles {
         return BitmapFactory.decodeFile(file.getPath(), options);
     }
 
-    static byte[] bytes(InputStream in, int limit) throws IOException {
+    public static byte[] bytes(InputStream in, int limit) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buffer = new byte[8192];
         for (int n; (n = in.read(buffer)) != -1; ) {

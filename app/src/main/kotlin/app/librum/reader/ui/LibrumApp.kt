@@ -100,9 +100,12 @@ fun LibrumApp(store: LibraryStore, settings: AppSettings, reader: ReaderPreferen
     val route = entry?.destination?.route
     val reading = route?.startsWith("reader/") == true
     val wallpaper by settings.wallpaper.collectAsStateWithLifecycle()
+    val accent by settings.accent.collectAsStateWithLifecycle()
+    val minimalNav by settings.minimalNav.collectAsStateWithLifecycle()
     val marks by store.marks.collectAsStateWithLifecycle()
 
-    LibrumTheme(wallpaperColors = wallpaper) {
+    LibrumTheme(wallpaperColors = wallpaper, accent = accent) {
+        AppLockGate(settings) {
         val snackbar = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
         LaunchedEffect(store) {
@@ -133,6 +136,7 @@ fun LibrumApp(store: LibraryStore, settings: AppSettings, reader: ReaderPreferen
                             destinations = Destinations,
                             current = route,
                             badges = remember(marks) { mapOf("notebook" to marks.size) },
+                            minimal = minimalNav,
                             onSelect = { navController.openTab(it) },
                         )
                     }
@@ -155,6 +159,7 @@ fun LibrumApp(store: LibraryStore, settings: AppSettings, reader: ReaderPreferen
                                     destinations = Destinations,
                                     current = route,
                                     badges = remember(marks) { mapOf("notebook" to marks.size) },
+                                    minimal = minimalNav,
                                     onSelect = { navController.openTab(it) },
                                 )
                             }
@@ -255,6 +260,7 @@ fun LibrumApp(store: LibraryStore, settings: AppSettings, reader: ReaderPreferen
                     }
                 }
             }
+        }
         }
     }
 }

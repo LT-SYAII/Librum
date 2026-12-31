@@ -35,6 +35,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -79,7 +82,9 @@ import app.librum.reader.Library
 import app.librum.reader.data.Face
 import app.librum.reader.data.Margin
 import app.librum.reader.data.Palette
+import app.librum.reader.data.LibraryStore
 import app.librum.reader.data.ReaderColors
+import app.librum.reader.data.TranslationTools
 import app.librum.reader.data.ReaderSettings
 import app.librum.reader.data.Spacing
 import app.librum.reader.data.readerColors
@@ -100,6 +105,7 @@ fun ReaderSettingsSheet(
     colors: ReaderColors,
     onChange: (ReaderSettings) -> Unit,
     onPickFont: () -> Unit,
+    onTools: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val paper by animateColorAsState(colors.background, tween(320), label = "paper")
@@ -114,6 +120,11 @@ fun ReaderSettingsSheet(
                 .padding(bottom = 32.dp),
         ) {
             Text("Reading settings", style = MaterialTheme.typography.headlineSmall)
+            FlowRow {
+                TextButton({onTools("tools")}) { Text("Reading tools") }
+                if(!pdf) TextButton({onTools("translate")}) { Text("Translate") }
+                TextButton({onTools("journal")}) { Text("Book journal") }
+            }
             Surface(
                 modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
                 shape = MaterialTheme.shapes.medium,
@@ -280,6 +291,7 @@ fun ContentsSheet(
     book: Book,
     chapters: List<String>,
     current: Int,
+    spoiler: Boolean = false,
     onPick: (Int) -> Unit,
     onPlaces: () -> Unit,
     onDismiss: () -> Unit,
@@ -334,7 +346,17 @@ fun ContentsSheet(
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.width(36.dp),
                             )
-                            Text(chapters[index], style = MaterialTheme.typography.bodyLarge)
+                            val hidden = spoiler && index > current
+                            Text(
+                                if (hidden) "Later chapter" else chapters[index],
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (hidden) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                            )
+                            if (hidden) {
+                                Spacer(Modifier.width(8.dp))
+                                Icon(LibrumIcons.Clock, contentDescription = "Hidden by spoiler protection", modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }
@@ -487,7 +509,15 @@ fun SearchSheet(
 /** Translates the page on screen with either Google's web translation or ML Kit on device. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TranslateSheet(sourceText: String, onDismiss: () -> Unit) {
+fun TranslateSheet(
+    sourceText: String,
+    onDismiss: () -> Unit,
+    pageText: String = sourceText,
+    onImmersive: ((Int, String, Boolean) -> Unit)? = null,
+    store: LibraryStore? = null,
+    bookId: String = "",
+    section: Int = 0,
+) {
     var engine by rememberSaveable { mutableIntStateOf(0) }
     val deviceLanguage = remember { java.util.Locale.getDefault().language }
     var from by rememberSaveable { mutableStateOf("auto") }
@@ -499,6 +529,11 @@ fun TranslateSheet(sourceText: String, onDismiss: () -> Unit) {
     var working by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
     var showOriginal by rememberSaveable { mutableStateOf(false) }
+    var continueNext by rememberSaveable { mutableStateOf(false) }
+    var savedVocabulary by remember { mutableStateOf(false) }
+    var showGlossary by rememberSaveable { mutableStateOf(false) }
+    var showOffline by remember { mutableStateOf(false) }
+    val cacheKey = "${engine}|${from}|${to}|${sourceText.hashCode()}"
     val clipboard = LocalClipboard.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -508,7 +543,14 @@ fun TranslateSheet(sourceText: String, onDismiss: () -> Unit) {
         result = null
         error = null
         try {
-            result = if (engine == 0) googleTranslate(sourceText, from, to) else mlkitTranslate(sourceText, from, to)
+            val remembered = TranslationMemory.get(cacheKey) ?: TranslationTools.cached(context, cacheKey)
+            result = if (remembered != null) remembered else {
+                val fresh = if (engine == 0) googleTranslate(sourceText, from, to) else mlkitTranslate(sourceText, from, to)
+                val shaped = TranslationTools.applyGlossary(fresh, TranslationTools.glossary(context))
+                TranslationMemory.put(cacheKey, shaped)
+                TranslationTools.cache(context, cacheKey, shaped)
+                shaped
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -527,7 +569,7 @@ fun TranslateSheet(sourceText: String, onDismiss: () -> Unit) {
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 28.dp),
         ) {
-            Text("Translate page", style = MaterialTheme.typography.headlineSmall)
+            Text("Translate ${if (sourceText == pageText) "page" else "selection"}", style = MaterialTheme.typography.headlineSmall)
             Text(
                 "${sourceText.length} characters · ${if (from == "auto") "detected language" else languageName(from)} to ${languageName(to)}",
                 style = MaterialTheme.typography.bodySmall,
@@ -553,12 +595,15 @@ fun TranslateSheet(sourceText: String, onDismiss: () -> Unit) {
                 }
             }
             if (engine == 1) {
-                Text(
-                    "The first use of a language pair downloads its model.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "The first use of a language pair downloads its model.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f).padding(top = 4.dp),
+                    )
+                    TextButton({ showOffline = true }) { Text("Offline languages") }
+                }
             }
 
             when {
@@ -637,6 +682,27 @@ fun TranslateSheet(sourceText: String, onDismiss: () -> Unit) {
                         TextButton(onClick = { showOriginal = !showOriginal }) {
                             Text(if (showOriginal) "Hide original" else "Show original")
                         }
+                        TextButton(onClick = { showGlossary = !showGlossary }) { Text("Glossary") }
+                        if (store != null && bookId.isNotBlank()) {
+                            TextButton(onClick = {
+                                val translation = result ?: return@TextButton
+                                store.entry(bookId, section, "vocab", sourceText.take(240), translation.take(600))
+                                savedVocabulary = true
+                            }, enabled = !savedVocabulary) {
+                                Text(if (savedVocabulary) "Saved to vocabulary" else "Save to vocabulary")
+                            }
+                        }
+                    }
+                    AnimatedVisibility(visible = showGlossary) { GlossarySection(context) }
+                    if (onImmersive != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(continueNext, { continueNext = it })
+                            Text("Continue chapter by chapter", Modifier.weight(1f))
+                        }
+                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button({ onImmersive(1, "$engine|$from|$to", continueNext) }) { Text("Read bilingual") }
+                            OutlinedButton({ onImmersive(2, "$engine|$from|$to", continueNext) }) { Text("Read translated") }
+                        }
                     }
                     AnimatedVisibility(visible = showOriginal) {
                         Surface(
@@ -655,6 +721,7 @@ fun TranslateSheet(sourceText: String, onDismiss: () -> Unit) {
             }
         }
     }
+    if (showOffline) OfflineModelsPanel { showOffline = false }
 }
 
 @Composable

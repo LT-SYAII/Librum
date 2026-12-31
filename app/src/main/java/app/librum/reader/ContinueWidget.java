@@ -21,10 +21,13 @@ public final class ContinueWidget extends AppWidgetProvider {
     public static RemoteViews views(Context context) {
         RemoteViews views =
                 new RemoteViews(context.getPackageName(), R.layout.widget_continue);
-        Book book = current(Library.get(context).books());
+        boolean locked = context.getSharedPreferences("library", 0).getBoolean("locked", false);
+        List<Book> visible = Library.get(context).books();
+        visible.removeIf(b -> b.hidden || b.removed != 0);
+        Book book = locked ? null : current(visible);
         if (book == null) {
-            views.setTextViewText(R.id.widget_title, "Your library is empty");
-            views.setTextViewText(R.id.widget_status, "Import a book in Librum");
+            views.setTextViewText(R.id.widget_title, locked ? "Librum" : "Your library is empty");
+            views.setTextViewText(R.id.widget_status, locked ? "Unlock to read" : "Import a book in Librum");
             views.setViewVisibility(R.id.widget_progress, View.GONE);
         } else {
             views.setTextViewText(R.id.widget_title, book.title);

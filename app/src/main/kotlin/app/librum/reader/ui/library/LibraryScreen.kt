@@ -109,6 +109,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.librum.reader.Book
 import app.librum.reader.data.AppSettings
 import app.librum.reader.data.LibraryStore
+import app.librum.reader.data.SmartFavorites
+import app.librum.reader.data.SmartFinished
+import app.librum.reader.data.SmartReading
+import app.librum.reader.data.SmartUnopened
+import app.librum.reader.data.AutoBackup
+import app.librum.reader.data.backupJson
+import app.librum.reader.data.favorite
+import app.librum.reader.data.folderDocuments
+import app.librum.reader.data.genre
+import app.librum.reader.data.pinned
+import app.librum.reader.data.series
+import app.librum.reader.data.seriesIndex
+import app.librum.reader.ui.PinPromptDialog
 import app.librum.reader.ui.LibrumChip
 import app.librum.reader.ui.LibrumIcons
 import app.librum.reader.ui.estimatedMinutesLeft
@@ -141,7 +154,19 @@ fun LibraryScreen(
     val sort by settings.sort.collectAsStateWithLifecycle()
     val listView by settings.listView.collectAsStateWithLifecycle()
     val wallpaper by settings.wallpaper.collectAsStateWithLifecycle()
+    val coverWidth by settings.coverWidth.collectAsStateWithLifecycle()
+    val showAuthors by settings.showAuthors.collectAsStateWithLifecycle()
+    val showProgress by settings.showProgress.collectAsStateWithLifecycle()
+    val folderUri by settings.folderUri.collectAsStateWithLifecycle()
 
+    var favoritesOnly by rememberSaveable { mutableStateOf(false) }
+    var appearance by remember { mutableStateOf(false) }
+    var deleted by remember { mutableStateOf(false) }
+    var folderSync by remember { mutableStateOf(false) }
+    var backupSync by remember { mutableStateOf(false) }
+    var privacy by remember { mutableStateOf(false) }
+    var unlockPrivate by remember { mutableStateOf(false) }
+    val privateOpen by store.privateShelf.collectAsStateWithLifecycle()
     var shelfName by rememberSaveable { mutableStateOf<String?>(null) }
     var status by rememberSaveable { mutableIntStateOf(-1) }
     var statusFiltering by remember { mutableStateOf(false) }
@@ -171,6 +196,30 @@ fun LibraryScreen(
     val restorePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) store.restore(uri) { ok -> if (ok) clearJacketCache() }
     }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            settings.setFolderUri(uri.toString())
+            scope.launch {
+                val found = withContext(Dispatchers.IO) { folderDocuments(context, uri) }
+                if (found.isEmpty()) store.notify("No EPUB, PDF, or TXT books found in that folder.")
+                else store.import(found)
+            }
+        }
+    }
+    val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) scope.launch {
+            val ok = runCatching {
+                val json = backupJson(books, marks, store.daily.value)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(json) }
+                }
+            }.isSuccess
+            store.notify(if (ok) "Catalog exported as JSON" else "The library catalog could not be exported")
+        }
+    }
     val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val target = editing
         if (uri != null && target != null) scope.launch {
@@ -192,21 +241,34 @@ fun LibraryScreen(
 
     val shelf = shelves.indexOf(shelfName)
     val needle = query.trim()
-    val shown = remember(books, shelfName, status, needle, sort) {
-        val matching = books.filter { book ->
-            (shelfName == null || book.shelf == shelfName) &&
-                (status < 0 || book.status == status) &&
-                (needle.isEmpty() || book.title.contains(needle, true) || book.author.contains(needle, true))
+    val shown = remember(books, shelfName, status, needle, sort, favoritesOnly) {
+        val smart: (Book) -> Boolean = when (shelfName) {
+            null -> { _ -> true }
+            SmartReading -> { book -> book.status == Book.READING }
+            SmartFinished -> { book -> book.status == Book.FINISHED }
+            SmartUnopened -> { book -> book.status == Book.UNREAD }
+            SmartFavorites -> { book -> book.favorite() }
+            else -> { book -> book.shelf == shelfName }
         }
-        when (sort) {
+        val matching = books.filter { book ->
+            smart(book) && (status < 0 || book.status == status) && (!favoritesOnly || book.favorite()) &&
+                (needle.isEmpty() || book.title.contains(needle, true) || book.author.contains(needle, true) ||
+                    book.series().contains(needle, true) || book.genre().contains(needle, true))
+        }
+        val ordered = when (sort) {
             AppSettings.Sort.TITLE -> matching.sortedWith(compareBy<Book, String>(String.CASE_INSENSITIVE_ORDER) { it.title })
             AppSettings.Sort.AUTHOR -> matching.sortedWith(
                 compareBy<Book, String>(String.CASE_INSENSITIVE_ORDER) { it.author }
                     .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title },
             )
             AppSettings.Sort.PROGRESS -> matching.sortedByDescending { if (it.status == Book.FINISHED) 100 else it.percent }
+            AppSettings.Sort.SERIES -> matching.sortedWith(
+                compareBy<Book, String>(String.CASE_INSENSITIVE_ORDER) { it.series().ifBlank { "\uFFFF" } }
+                    .thenBy { it.seriesIndex() }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.title },
+            )
             else -> matching
         }
+        ordered.sortedByDescending { it.pinned() }
     }
     val featured = remember(books) {
         books.filter { it.status == Book.READING }.maxByOrNull { it.opened }
@@ -216,12 +278,22 @@ fun LibraryScreen(
     val recent = remember(books, featured) {
         books.filter { it.opened > 0 && it.id != featured?.id }.sortedByDescending { it.opened }.take(8)
     }
-    val browsing = !selecting && !searching && needle.isEmpty() && shelfName == null && status < 0
+    val browsing = !selecting && !searching && needle.isEmpty() && shelfName == null && status < 0 && !favoritesOnly && !privateOpen
+
+    fun togglePrivate() {
+        if (store.privateShelf.value) {
+            store.setPrivate(false)
+        } else {
+            val pin = settings.pin.value
+            if (pin.isBlank()) store.setPrivate(true) else unlockPrivate = true
+        }
+    }
 
     BackHandler(enabled = searching) {
         searching = false
         query = ""
     }
+    BackHandler(enabled = privateOpen) { store.setPrivate(false) }
     fun cancelSelection() {
         selecting = false
         chosen.clear()
@@ -273,7 +345,7 @@ fun LibraryScreen(
                     )
                 } else {
                     TopAppBar(
-                        title = { Text("Library", style = MaterialTheme.typography.displaySmall) },
+                        title = { Text(if (privateOpen) "Private shelf" else "Library", style = MaterialTheme.typography.displaySmall) },
                         actions = {
                             IconButton(onClick = { searching = true }) {
                                 Icon(LibrumIcons.Search, contentDescription = "Search books", modifier = Modifier.size(22.dp))
@@ -323,6 +395,42 @@ fun LibraryScreen(
                                         leadingIcon = { Icon(LibrumIcons.Upload, contentDescription = null) },
                                         onClick = { sortMenu = false; restoring = true },
                                     )
+                                    DropdownMenuItem(
+                                        text = { Text("Export catalog as JSON") },
+                                        leadingIcon = { Icon(LibrumIcons.Download, contentDescription = null) },
+                                        onClick = { sortMenu = false; exportPicker.launch("Librum catalog.json") },
+                                    )
+                                    HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = { Text("Library appearance") },
+                                        leadingIcon = { Icon(LibrumIcons.Palette, contentDescription = null) },
+                                        onClick = { sortMenu = false; appearance = true },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Sync a folder") },
+                                        leadingIcon = { Icon(LibrumIcons.Folder, contentDescription = null) },
+                                        onClick = { sortMenu = false; folderSync = true },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Backup and WebDAV sync") },
+                                        leadingIcon = { Icon(LibrumIcons.Upload, contentDescription = null) },
+                                        onClick = { sortMenu = false; backupSync = true },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Recently deleted") },
+                                        leadingIcon = { Icon(LibrumIcons.Trash, contentDescription = null) },
+                                        onClick = { sortMenu = false; deleted = true },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(if (privateOpen) "Lock private shelf" else "Private shelf") },
+                                        leadingIcon = { Icon(LibrumIcons.Pin, contentDescription = null) },
+                                        onClick = { sortMenu = false; togglePrivate() },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Privacy and personalisation") },
+                                        leadingIcon = { Icon(LibrumIcons.Sliders, contentDescription = null) },
+                                        onClick = { sortMenu = false; privacy = true },
+                                    )
                                 }
                             }
                         },
@@ -349,9 +457,9 @@ fun LibraryScreen(
         if (loadedBooks == null) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else {
-            val coverWidth = 96.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.4f)
+            val coverDp = coverWidth.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.4f)
             LazyVerticalGrid(
-                columns = if (listView) GridCells.Fixed(1) else GridCells.Adaptive(coverWidth),
+                columns = if (listView) GridCells.Fixed(1) else GridCells.Adaptive(coverDp),
                 modifier = Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -395,8 +503,12 @@ fun LibraryScreen(
                             }
                         }
                         if (!searching) {
-                            ShelfChips(shelves, shelf, status, onClearStatus = { status = -1 },
-                                onSelect = { shelfName = shelves.getOrNull(it) }, onNew = { newShelf = true })
+                            ShelfChips(shelves, shelf, shelfName, status, favoritesOnly,
+                                onClearStatus = { status = -1 },
+                                onFavorite = { favoritesOnly = !favoritesOnly },
+                                onSelect = { shelfName = shelves.getOrNull(it); favoritesOnly = false },
+                                onSmart = { shelfName = if (shelfName == it) null else it },
+                                onNew = { newShelf = true })
                         }
                     }
                 }
@@ -423,12 +535,14 @@ fun LibraryScreen(
                             selecting = selecting,
                             selected = book.id in chosen,
                             onSelect = onSelect,
+                            showAuthors = showAuthors,
+                            showProgress = showProgress,
                         )
                     }
                 }
                 if (shown.isEmpty()) {
                     item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
-                        EmptyLibrary(books.isEmpty(), onImport) { status = -1; shelfName = null; query = "" }
+                        EmptyLibrary(books.isEmpty(), onImport) { status = -1; shelfName = null; query = ""; favoritesOnly = false }
                     }
                 }
             }
@@ -451,7 +565,33 @@ fun LibraryScreen(
             onRemove = { removing = book },
             onNewShelf = { newShelf = true },
             onEdit = { editing = book },
+            onFavorite = { store.editMeta(book.id) { data -> data.put("favorite", !book.favorite()) } },
+            onPin = { store.editMeta(book.id) { data -> data.put("pinned", !book.pinned()) } },
+            onPrivate = {
+                detail = null
+                store.setHidden(book.id, !book.hidden)
+                store.notify(if (book.hidden) "Moved back to the library" else "Moved to the private shelf")
+            },
         )
+    }
+    if (appearance) LibraryAppearanceDialog(settings) { appearance = false }
+    if (deleted) RecentlyDeletedDialog(store) { deleted = false }
+    if (folderSync) FolderSyncDialog(settings, store, { folderPicker.launch(null) }, {
+        folderUri.takeIf { it.isNotBlank() }?.let { uri ->
+            scope.launch {
+                val found = withContext(Dispatchers.IO) { folderDocuments(context, android.net.Uri.parse(uri)) }
+                if (found.isEmpty()) store.notify("No new books found in that folder.") else store.import(found)
+            }
+        }
+    }) { folderSync = false }
+    if (backupSync) BackupSyncDialog(store, settings) { backupSync = false }
+    if (privacy) PrivacyPanel(store, settings, onPrivateShelf = {
+        privacy = false
+        togglePrivate()
+    }) { privacy = false }
+    if (unlockPrivate) {
+        val stored = settings.pin.collectAsStateWithLifecycle().value
+        PinPromptDialog(stored, onUnlock = { store.setPrivate(true) }) { unlockPrivate = false }
     }
     removing?.let { book ->
         RemoveDialog(book, onDismiss = { removing = null }) {
@@ -477,6 +617,13 @@ fun LibraryScreen(
             onChangeCover = { coverPicker.launch(arrayOf("image/*")) },
             onSave = { title, author ->
                 store.editDetails(book.id, title, author)
+                editing = null
+            },
+            onSaveExtra = { series, number, genre, synopsis, rating ->
+                store.editMeta(book.id) { data ->
+                    data.put("series", series).put("seriesIndex", number).put("genre", genre)
+                        .put("synopsis", synopsis).put("rating", rating)
+                }
                 editing = null
             },
             onDismiss = { editing = null },
@@ -588,7 +735,7 @@ fun LibraryScreen(
         AlertDialog(
             onDismissRequest = { bulkRemove = false },
             title = { Text("Remove ${chosen.size} ${if (chosen.size == 1) "book" else "books"}?") },
-            text = { Text("This removes the library copies with their saved places and reading history. The original files stay where they are.") },
+            text = { Text("This moves the books to Recently deleted with their saved places and reading history. You can restore them later. The original files stay where they are.") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -714,9 +861,11 @@ private fun ReadingDesk(
 
 @Composable
 private fun ShelfChips(
-    shelves: List<String>, selected: Int, status: Int, onClearStatus: () -> Unit, onSelect: (Int) -> Unit, onNew: () -> Unit,
+    shelves: List<String>, selected: Int, shelfName: String?, status: Int, favoritesOnly: Boolean,
+    onClearStatus: () -> Unit, onFavorite: () -> Unit, onSelect: (Int) -> Unit,
+    onSmart: (String) -> Unit, onNew: () -> Unit,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier.weight(1f).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -728,10 +877,15 @@ private fun ShelfChips(
                 label = { Text(StatusNames[status + 1]) },
                 trailingIcon = { Icon(LibrumIcons.Close, "Clear status filter", Modifier.size(16.dp)) },
             )
-            LibrumChip("All", selected < 0) { onSelect(-1) }
+            LibrumChip("All", selected < 0 && shelfName == null && !favoritesOnly) { onSelect(-1) }
             shelves.forEachIndexed { index, name ->
                 LibrumChip(name, index == selected) { onSelect(index) }
             }
+            FilterChip(favoritesOnly, onFavorite, { Text("Favorites") },
+                leadingIcon = { Icon(LibrumIcons.Star, null, Modifier.size(16.dp)) })
+            LibrumChip("Reading", shelfName == SmartReading) { onSmart(SmartReading) }
+            LibrumChip("Finished", shelfName == SmartFinished) { onSmart(SmartFinished) }
+            LibrumChip("Unopened", shelfName == SmartUnopened) { onSmart(SmartUnopened) }
         }
         IconButton(onClick = onNew) {
             Icon(LibrumIcons.Plus, contentDescription = "New shelf", modifier = Modifier.size(22.dp))
@@ -750,6 +904,8 @@ private fun BookTile(
     selecting: Boolean = false,
     selected: Boolean = false,
     onSelect: () -> Unit = {},
+    showAuthors: Boolean = true,
+    showProgress: Boolean = true,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -777,7 +933,7 @@ private fun BookTile(
     ) {
         Box(Modifier.fillMaxWidth()) {
             Jacket(book, Modifier.fillMaxWidth().then(travelling).shadow(lift, RoundedCornerShape(4.dp)))
-            if (book.percent > 0 || book.status != Book.UNREAD) {
+            if (showProgress && (book.percent > 0 || book.status != Book.UNREAD)) {
                 LinearProgressIndicator(
                     progress = { if (book.status == Book.FINISHED) 1f else book.percent / 100f },
                     modifier = Modifier
@@ -807,7 +963,7 @@ private fun BookTile(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 8.dp),
         )
-        if (book.author.isNotBlank()) Text(
+        if (showAuthors && book.author.isNotBlank()) Text(
             book.author,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -1,5 +1,8 @@
 package app.librum.reader.ui.reader
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+
 import android.content.ClipData
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -125,6 +128,7 @@ fun SelectableText(
     onTap: (x: Float, width: Float) -> Unit = { _, _ -> },
     onAction: (action: String) -> Unit = {},
     onLayout: (TextLayoutResult) -> Unit = {},
+    focusY: Float? = null,
 ) {
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val selected = selection.range
@@ -157,6 +161,18 @@ fun SelectableText(
                         drawPath(result.getPathForRange(current.first, current.last + 1), accent.copy(alpha = 0.28f))
                     }
                     drawContent()
+                    if (focusY != null && result != null && current == null) {
+                        val raw = text.annotated.text
+                        val offset = result.getLineStart(result.getLineForVerticalPosition(focusY))
+                        val at = (offset until raw.length).firstOrNull { !raw[it].isWhitespace() } ?: offset
+                        val first = raw.lastIndexOf('\n',at-1)+1
+                        val last = raw.indexOf('\n',at).let { if(it<0) raw.length else it }
+                        val top = result.getLineTop(result.getLineForOffset(first))
+                        val bottom = result.getLineBottom(result.getLineForOffset(last))
+                        val tint = paper.copy(alpha=0.22f)
+                        drawRect(tint,size=androidx.compose.ui.geometry.Size(size.width,top))
+                        drawRect(tint,Offset(0f,bottom),androidx.compose.ui.geometry.Size(size.width,(size.height-bottom).coerceAtLeast(0f)))
+                    }
                 }
                 .pointerInput(text, selection) {
                     detectTapGestures(
@@ -215,7 +231,7 @@ fun SelectableText(
                         Modifier
                             .shadow(6.dp, RoundedCornerShape(14.dp))
                             .clip(RoundedCornerShape(14.dp))
-                            .background(ink),
+                            .background(ink).horizontalScroll(rememberScrollState()),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         HighlightInks.forEachIndexed { index, color ->
@@ -230,7 +246,7 @@ fun SelectableText(
                                     .background(color),
                             )
                         }
-                        listOf("Note", "Copy", "Translate").forEach { label ->
+                        listOf("Note", "Copy", "Translate", "Character").forEach { label ->
                             BasicText(
                                 text = label,
                                 style = TextStyle(color = paper, fontSize = 14.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.1.sp),

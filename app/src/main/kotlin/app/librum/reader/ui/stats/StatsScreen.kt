@@ -41,6 +41,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -81,6 +82,8 @@ import app.librum.reader.Book
 import app.librum.reader.ReadingReminder
 import app.librum.reader.data.AppSettings
 import app.librum.reader.data.LibraryStore
+import app.librum.reader.data.ReadingDay
+import app.librum.reader.data.Session
 import app.librum.reader.ui.LibrumIcons
 import app.librum.reader.ui.estimatedMinutesLeft
 import app.librum.reader.ui.formatDuration
@@ -89,6 +92,7 @@ import app.librum.reader.ui.theme.LibrumMotion
 import app.librum.reader.ui.theme.LocalBrandColors
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.time.YearMonth
 import java.time.format.FormatStyle
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -102,7 +106,11 @@ fun StatsScreen(store: LibraryStore, settings: AppSettings, onLibrary: () -> Uni
     val daily by store.daily.collectAsStateWithLifecycle()
     val byBook by store.byBook.collectAsStateWithLifecycle()
     val books by store.books.collectAsStateWithLifecycle()
+    val sessions by store.sessions.collectAsStateWithLifecycle()
+    val completions by store.completions.collectAsStateWithLifecycle()
+    val activity by store.activity.collectAsStateWithLifecycle()
     val goal by settings.goalMinutes.collectAsStateWithLifecycle()
+    val monthlyGoal by settings.monthlyGoal.collectAsStateWithLifecycle()
     val reminder by settings.reminder.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -137,6 +145,9 @@ fun StatsScreen(store: LibraryStore, settings: AppSettings, onLibrary: () -> Uni
     }
     var detail by rememberSaveable { mutableStateOf(false) }
     var goalDialog by rememberSaveable { mutableStateOf(false) }
+    var monthlyDialog by rememberSaveable { mutableStateOf(false) }
+    var wrapped by rememberSaveable { mutableStateOf(false) }
+    var selectedBook by remember { mutableStateOf<Book?>(null) }
 
     LaunchedEffect(Unit) { store.refreshStats() }
 
@@ -155,7 +166,14 @@ fun StatsScreen(store: LibraryStore, settings: AppSettings, onLibrary: () -> Uni
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 item(key = "today") { GoalRingCard(todayMillis, goal, streak) { goalDialog = true } }
+                item(key = "monthly") {
+                    MonthlyChallengeCard(monthMillis(daily, YearMonth.from(today)), monthlyGoal) { monthlyDialog = true }
+                }
                 item(key = "week") { WeekCard(dayNames, week, today) }
+                item(key = "records") {
+                    RecordsCard(daily, sessions, books.orEmpty().count { it.status == Book.FINISHED })
+                }
+                item(key = "insights") { InsightsCard(daily, sessions, books) }
                 item(key = "left-heading") { SectionTitle("Time left") }
                 if (rows.isEmpty()) {
                     item(key = "left-empty") {
@@ -168,10 +186,11 @@ fun StatsScreen(store: LibraryStore, settings: AppSettings, onLibrary: () -> Uni
                 } else {
                     items(rows, key = { it.first.id }) { (book, millis) ->
                         Box(Modifier.animateItem()) {
-                            TimeLeftRow(book, millis, onOpen = { onOpen(book.id) })
+                            TimeLeftRow(book, millis, onOpen = { onOpen(book.id) }, onDetails = { selectedBook = book })
                         }
                     }
                 }
+                item(key = "wrapped") { WrappedCard { wrapped = true } }
                 item(key = "year") { SeeTheFullYear { detail = true } }
             }
         }
@@ -190,6 +209,18 @@ fun StatsScreen(store: LibraryStore, settings: AppSettings, onLibrary: () -> Uni
                 ReadingCalendar(today, daily)
             }
         }
+    }
+    if (monthlyDialog) {
+        MonthlyGoalDialog(monthlyGoal, settings::setMonthlyGoal) { monthlyDialog = false }
+    }
+    if (wrapped) {
+        WrappedSheet(today, daily ?: emptyMap(), byBook ?: emptyMap(), sessions, completions, books, { wrapped = false })
+    }
+    selectedBook?.let { book ->
+        BookStatsSheet(book, activity, sessions, daily ?: emptyMap(), today, onOpen = {
+            selectedBook = null
+            onOpen(book.id)
+        }) { selectedBook = null }
     }
     if (goalDialog) {
         GoalDialog(
@@ -434,7 +465,7 @@ private fun WeekCard(days: List<LocalDate>, values: List<Long>, today: LocalDate
 }
 
 @Composable
-private fun TimeLeftRow(book: Book, millis: Long, onOpen: () -> Unit) {
+private fun TimeLeftRow(book: Book, millis: Long, onOpen: () -> Unit, onDetails: () -> Unit = {}) {
     val brand = LocalBrandColors.current
     val left = estimatedMinutesLeft(book.percent, millis)
     Row(
@@ -474,6 +505,9 @@ private fun TimeLeftRow(book: Book, millis: Long, onOpen: () -> Unit) {
                 trackColor = brand.progressTrack,
                 drawStopIndicator = {},
             )
+        }
+        IconButton(onClick = onDetails) {
+            Icon(LibrumIcons.Clock, contentDescription = "Reading details for ${book.title}", modifier = Modifier.size(20.dp))
         }
     }
 }

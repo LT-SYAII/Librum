@@ -75,7 +75,7 @@ fun readerTextStyle(settings: ReaderSettings, colors: ReaderColors): TextStyle =
         Face.MONO -> FontFamily.Monospace
         else -> Literata
     },
-    fontWeight = FontWeight.Normal,
+    fontWeight = FontWeight(settings.weight),
     fontStyle = FontStyle.Normal,
     letterSpacing = 0.sp,
     textAlign = if (settings.justify) TextAlign.Justify else TextAlign.Start,
@@ -114,6 +114,7 @@ fun readingText(
     maxHeightPx: Float,
     colors: ReaderColors,
     indent: TextUnit = 0.sp,
+    gap: Int = 0,
 ): ReadingText {
     val base = range.first
     val text = body.plain.substring(base, range.last + 1)
@@ -141,7 +142,7 @@ fun readingText(
                 append(text[index])
             }
         }
-        if (indent.value > 0f) {
+        if (indent.value > 0f || gap > 0) {
             var start = 0
             while (start < text.length) {
                 var end = text.indexOf('\n', start)
@@ -149,6 +150,8 @@ fun readingText(
                 val beginsParagraph = start > 0 || base == 0 || body.plain[base - 1] == '\n'
                 if (beginsParagraph && text.substring(start, end).any { !it.isWhitespace() }) {
                     addStyle(ParagraphStyle(textIndent = TextIndent(firstLine = indent)), start, end)
+                } else if (gap > 0 && start == end) {
+                    addStyle(ParagraphStyle(lineHeight = gap.sp), start, end + 1)
                 }
                 start = end + 1
             }

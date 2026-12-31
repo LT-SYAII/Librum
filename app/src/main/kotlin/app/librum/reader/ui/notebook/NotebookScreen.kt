@@ -85,6 +85,9 @@ import androidx.core.content.FileProvider
 import app.librum.reader.Book
 import app.librum.reader.Library
 import app.librum.reader.data.LibraryStore
+import app.librum.reader.data.notesJson
+import app.librum.reader.data.notesText
+import app.librum.reader.data.writeNotesPdf
 import app.librum.reader.ui.LibrumChip
 import app.librum.reader.ui.LibrumIcons
 import app.librum.reader.ui.library.Jacket
@@ -142,11 +145,27 @@ fun NotebookScreen(store: LibraryStore, onOpen: (Library.Mark) -> Unit) {
             }
             .groupBy { it.book }
     }
-    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
-        if (uri != null) scope.launch {
+    var exportMenu by remember { mutableStateOf(false) }
+    fun writeExport(uri: android.net.Uri?, text: String) {
+        if (uri == null) return
+        scope.launch {
             withContext(Dispatchers.IO) {
-                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(notesMarkdown(marks, known)) }
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(text) }
             }
+        }
+    }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
+        writeExport(uri, notesMarkdown(marks, known))
+    }
+    val exportText = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        writeExport(uri, notesText(known, marks))
+    }
+    val exportJson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        writeExport(uri, notesJson(known, marks))
+    }
+    val exportPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) scope.launch {
+            withContext(Dispatchers.IO) { writeNotesPdf(context, uri, known, marks) }
         }
     }
     Scaffold(
@@ -167,11 +186,26 @@ fun NotebookScreen(store: LibraryStore, onOpen: (Library.Mark) -> Unit) {
                             modifier = Modifier.size(22.dp),
                         )
                     }
-                    IconButton(
-                        onClick = { export.launch("Librum notes.md") },
-                        enabled = marks.isNotEmpty(),
-                    ) {
-                        Icon(LibrumIcons.Share, contentDescription = "Export Markdown", modifier = Modifier.size(22.dp))
+                    Box {
+                        IconButton(
+                            onClick = { exportMenu = true },
+                            enabled = marks.isNotEmpty(),
+                        ) {
+                            Icon(LibrumIcons.Share, contentDescription = "Export notes", modifier = Modifier.size(22.dp))
+                        }
+                        DropdownMenu(expanded = exportMenu, onDismissRequest = { exportMenu = false }) {
+                            listOf(
+                                "Markdown" to { export.launch("Librum notes.md") },
+                                "Plain text" to { exportText.launch("Librum notes.txt") },
+                                "JSON" to { exportJson.launch("Librum notes.json") },
+                                "PDF" to { exportPdf.launch("Librum notes.pdf") },
+                            ).forEach { (label, action) ->
+                                DropdownMenuItem(text = { Text(label) }, onClick = {
+                                    exportMenu = false
+                                    action()
+                                })
+                            }
+                        }
                     }
                 },
             )
