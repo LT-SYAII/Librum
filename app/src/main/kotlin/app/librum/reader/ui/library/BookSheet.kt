@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -69,7 +70,7 @@ fun BookSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Jacket(book, Modifier.width(96.dp))
                 Spacer(Modifier.width(20.dp))
-                Column {
+                Column(Modifier.weight(1f)) {
                     Text(book.title, style = MaterialTheme.typography.headlineSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     Text(
                         book.author,
@@ -120,12 +121,8 @@ fun BookSheet(
                         selected = selected,
                         onClick = { onStatus(index) },
                         shape = SegmentedButtonDefaults.itemShape(index = index, count = Book.STATUSES.size),
-                        label = { Text(label, maxLines = 1) },
-                        icon = if (selected) {
-                            { Icon(LibrumIcons.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                        } else {
-                            {}
-                        },
+                        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        icon = {},
                     )
                 }
             }
@@ -151,7 +148,7 @@ fun BookSheet(
                 )
             }
 
-            Button(onClick = onRead, modifier = Modifier.fillMaxWidth().padding(top = 28.dp).height(52.dp)) {
+            Button(onClick = onRead, modifier = Modifier.fillMaxWidth().padding(top = 28.dp).heightIn(min = 48.dp)) {
                 Icon(LibrumIcons.Play, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(10.dp))
                 Text(

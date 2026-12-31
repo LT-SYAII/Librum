@@ -174,6 +174,23 @@ class ComposeJourneyTest {
     }
 
     @Test
+    @Config(sdk = [35], qualifiers = "w320dp-h640dp-port-mdpi")
+    fun switchesLayoutAndSelectsBooksOnASmallPhone() {
+        assertTrue(ui.onAllNodesWithText("The Tide Ledger").fetchSemanticsNodes().isNotEmpty())
+        ui.onNodeWithContentDescription("Import books").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Use list view").performClick()
+        ui.onNodeWithContentDescription("Use cover grid").assertIsDisplayed()
+        text("The Tide Ledger", substring = true)
+        ui.onNodeWithContentDescription("Library options").performClick()
+        text("Select books").performClick()
+        ui.onAllNodesWithText("The Tide Ledger")[0].performTouchInput { click() }
+        text("1 selected")
+        ui.onNodeWithContentDescription("Remove selected books").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Cancel selection").performClick()
+        ui.onNodeWithContentDescription("Use cover grid").assertIsDisplayed()
+    }
+
+    @Test
     @Config(sdk = [26], qualifiers = "w840dp-h720dp-land-mdpi")
     fun opensTheBundledLibraryOnAnAndroidEightTablet() {
         assertTrue(ui.onAllNodesWithText("The Tide Ledger").fetchSemanticsNodes().isNotEmpty())

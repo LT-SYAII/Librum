@@ -160,7 +160,6 @@ fun NotebookScreen(store: LibraryStore, onOpen: (Library.Mark) -> Unit) {
                             searching = !searching
                             if (!searching) query = ""
                         },
-                        modifier = Modifier.size(44.dp),
                     ) {
                         Icon(
                             if (searching) LibrumIcons.Close else LibrumIcons.Search,
@@ -171,7 +170,6 @@ fun NotebookScreen(store: LibraryStore, onOpen: (Library.Mark) -> Unit) {
                     IconButton(
                         onClick = { export.launch("Librum notes.md") },
                         enabled = marks.isNotEmpty(),
-                        modifier = Modifier.size(44.dp),
                     ) {
                         Icon(LibrumIcons.Share, contentDescription = "Export Markdown", modifier = Modifier.size(22.dp))
                     }
@@ -207,13 +205,18 @@ fun NotebookScreen(store: LibraryStore, onOpen: (Library.Mark) -> Unit) {
                                 }
                             }
                             Box {
-                                IconButton(onClick = { sortMenu = true }, modifier = Modifier.size(44.dp)) {
+                                IconButton(onClick = { sortMenu = true }) {
                                     Icon(LibrumIcons.Sliders, contentDescription = "Sort saved places", modifier = Modifier.size(20.dp))
                                 }
                                 DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
                                     listOf("recent" to "Recent first", "book" to "By book", "type" to "By type").forEach { (value, label) ->
                                         DropdownMenuItem(
-                                            text = { Text(if (sort == value) "$label ✓" else label) },
+                                            text = { Text(label) },
+                                            trailingIcon = if (sort == value) {
+                                                { Icon(LibrumIcons.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                                            } else {
+                                                null
+                                            },
                                             onClick = {
                                                 sort = value
                                                 sortMenu = false
@@ -324,12 +327,12 @@ private fun EmptyNotebook(modifier: Modifier = Modifier) {
 private fun BookHeading(book: Book) {
     val brand = LocalBrandColors.current
     Text(
-        book.title.uppercase(),
-        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp),
-        color = brand.muted,
+        book.title,
+        style = MaterialTheme.typography.titleMedium,
+        color = brand.ink,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 10.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 8.dp),
     )
 }
 
@@ -340,11 +343,11 @@ private fun SavedPlace(mark: Library.Mark, book: Book, onOpen: () -> Unit, onEdi
     val brand = LocalBrandColors.current
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
-    val shape = if (mark.bookmark()) RoundedCornerShape(14.dp) else MaterialTheme.shapes.medium
+    val shape = MaterialTheme.shapes.medium
 
     SwipeToDismissBox(
         state = state,
-        modifier = Modifier.padding(bottom = 10.dp),
+        modifier = Modifier.padding(bottom = 12.dp),
         enableDismissFromStartToEnd = false,
         onDismiss = { if (it == SwipeToDismissBoxValue.EndToStart) onRemove() },
         backgroundContent = {
@@ -460,7 +463,7 @@ private fun SavedPlace(mark: Library.Mark, book: Book, onOpen: () -> Unit, onEdi
                         )
                         Box(
                             Modifier
-                                .size(44.dp, 32.dp)
+                                .size(44.dp)
                                 .clip(CircleShape)
                                 .clickable { shareQuote(context, mark, book) }
                                 .semantics { contentDescription = "Share quote" },

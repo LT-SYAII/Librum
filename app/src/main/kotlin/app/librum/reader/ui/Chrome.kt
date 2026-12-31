@@ -6,7 +6,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,7 +58,7 @@ fun LibrumNavigationBar(
 ) {
     val brand = LocalBrandColors.current
     Surface(color = brand.navContainer) {
-        Column {
+        Column(Modifier.navigationBarsPadding()) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(brand.navLine))
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
@@ -86,7 +88,7 @@ fun LibrumNavigationRail(
 ) {
     val brand = LocalBrandColors.current
     Surface(color = brand.navContainer) {
-        Row(Modifier.fillMaxHeight()) {
+        Row(Modifier.fillMaxHeight().safeDrawingPadding()) {
             Column(
                 Modifier
                     .fillMaxHeight()
@@ -144,12 +146,12 @@ private fun NavigationItem(
     Column(
         modifier
             .clip(RoundedCornerShape(18.dp))
-            .background(fill)
-            .clickable(role = Role.Tab, onClickLabel = destination.label, onClick = onClick)
-            .padding(vertical = 7.dp),
+            .selectable(selected = active, role = Role.Tab, onClick = onClick)
+            .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        BadgedBox(badge = { if (badge > 0) Badge { Text(badge.coerceAtMost(99).toString()) } }) {
+        Box(Modifier.width(60.dp).height(32.dp).background(fill, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+            BadgedBox(badge = { if (badge > 0) Badge { Text(if (badge > 99) "99+" else badge.toString()) } }) {
             Icon(
                 destination.icon,
                 contentDescription = null,
@@ -160,11 +162,12 @@ private fun NavigationItem(
                 },
             )
         }
-        Spacer(Modifier.height(2.dp))
+        }
+        Spacer(Modifier.height(4.dp))
         Text(
             destination.label,
-            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp),
-            color = tint,
+            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.sp),
+            color = if (active) brand.ink else brand.muted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

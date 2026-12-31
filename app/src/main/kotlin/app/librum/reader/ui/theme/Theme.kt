@@ -40,7 +40,6 @@ val Literata = FontFamily(
 /** Colours that belong to Librum rather than to a Material role: jackets, shelves, notes. */
 data class BrandColors(
     val pine: Color,
-    val lime: Color,
     val paper: Color,
     val terracotta: Color,
     val moon: Color,
@@ -55,12 +54,10 @@ data class BrandColors(
     val muted: Color,
     val navContainer: Color,
     val navLine: Color,
-    val chipOutline: Color,
     /** Soft card fill, one step above the page. */
     val cardSurface: Color,
     val progressTrack: Color,
     val progressFill: Color,
-    /** Small caps label on the Pine reading desk. */
     val deskLabel: Color,
     val deskMeta: Color,
     val markYellow: Color,
@@ -69,8 +66,6 @@ data class BrandColors(
     val onMarkGreen: Color,
     val markClay: Color,
     val onMarkClay: Color,
-    /** Ink for text and icons sitting on [lime]. */
-    val onLime: Color,
     /** The unfilled part of the daily goal ring on the Pine card. */
     val goalTrack: Color,
     /** A quiet bar in the seven-day chart. */
@@ -79,7 +74,6 @@ data class BrandColors(
 
 private fun lightBrand() = BrandColors(
     pine = Pine,
-    lime = Lime,
     paper = Paper,
     terracotta = Terracotta,
     moon = Moon,
@@ -91,7 +85,6 @@ private fun lightBrand() = BrandColors(
     muted = Color(0xFF576960),
     navContainer = Color(0xFFEEF1EA),
     navLine = Color(0xFFDDE3DA),
-    chipOutline = Color(0xFFB9C2B9),
     cardSurface = Color(0xFFEBEFE8),
     progressTrack = Color(0xFFDAE0D6),
     progressFill = Color(0xFF1F5D4F),
@@ -103,18 +96,16 @@ private fun lightBrand() = BrandColors(
     onMarkGreen = Color(0xFF26331C),
     markClay = Color(0xFFF2C9AE),
     onMarkClay = Color(0xFF3A2114),
-    onLime = Color(0xFF0E332C),
     goalTrack = Color(0xFF2C6A5E),
-    weekBar = Color(0xFFB2CC9E),
+    weekBar = Color(0xFF648373),
 )
 
 private fun darkBrand() = BrandColors(
     pine = Color(0xFF9FD0B4),
-    lime = Color(0xFF1F5A4B),
     paper = Color(0xFF111513),
     terracotta = Color(0xFFFFB590),
     moon = Color(0xFF0E332C),
-    desk = Color(0xFF17211D),
+    desk = Color(0xFF183B32),
     onDesk = Color(0xFFE1E3DE),
     deskAccent = Color(0xFF9FD0B4),
     onDeskAccent = Color(0xFF042E26),
@@ -122,7 +113,6 @@ private fun darkBrand() = BrandColors(
     muted = Color(0xFFAFC0B7),
     navContainer = Color(0xFF191D1B),
     navLine = Color(0xFF2A302D),
-    chipOutline = Color(0xFF4A544E),
     cardSurface = Color(0xFF1D2120),
     progressTrack = Color(0xFF33403A),
     progressFill = Color(0xFF9FD0B4),
@@ -134,9 +124,8 @@ private fun darkBrand() = BrandColors(
     onMarkGreen = Color(0xFFD8ECC0),
     markClay = Color(0xFF4E3226),
     onMarkClay = Color(0xFFF4D4C1),
-    onLime = Color(0xFF042E26),
     goalTrack = Color(0xFF2A4A40),
-    weekBar = Color(0xFF3A5346),
+    weekBar = Color(0xFF648D7A),
 )
 
 val LocalBrandColors = staticCompositionLocalOf { lightBrand() }
@@ -226,7 +215,7 @@ private val DarkScheme: ColorScheme = darkColorScheme(
 
 /** Literata carries reading and titles; the default sans carries everything you operate. */
 val LibrumTypography = Typography(
-    displaySmall = TextStyle(fontFamily = Literata, fontWeight = FontWeight.Normal, fontSize = 36.sp, lineHeight = 42.sp, letterSpacing = (-0.6).sp),
+    displaySmall = TextStyle(fontFamily = Literata, fontWeight = FontWeight.Medium, fontSize = 30.sp, lineHeight = 38.sp, letterSpacing = (-0.4).sp),
     headlineMedium = TextStyle(fontFamily = Literata, fontWeight = FontWeight.Normal, fontSize = 28.sp, lineHeight = 36.sp, letterSpacing = (-0.2).sp),
     headlineSmall = TextStyle(fontFamily = Literata, fontWeight = FontWeight.Normal, fontSize = 24.sp, lineHeight = 32.sp),
     titleLarge = TextStyle(fontFamily = Literata, fontWeight = FontWeight.Normal, fontSize = 21.sp, lineHeight = 28.sp),

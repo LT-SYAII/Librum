@@ -16,6 +16,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -483,6 +485,7 @@ fun SearchSheet(
 }
 
 /** Translates the page on screen with either Google's web translation or ML Kit on device. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TranslateSheet(sourceText: String, onDismiss: () -> Unit) {
     var engine by rememberSaveable { mutableIntStateOf(0) }
@@ -531,20 +534,30 @@ fun TranslateSheet(sourceText: String, onDismiss: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp),
             )
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = engine == 0, onClick = { engine = 0 }, label = { Text("Google online") })
-                FilterChip(selected = engine == 1, onClick = { engine = 1 }, label = { Text("ML Kit on device") })
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 16.dp)) {
+                listOf("Google online", "ML Kit on device").forEachIndexed { index, label ->
+                    SegmentedButton(
+                        selected = engine == index,
+                        onClick = { engine = index },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = 2),
+                        icon = {},
+                        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    )
+                }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { LanguagePicker("From", from, auto = true) { from = it } }
-                Box(Modifier.weight(1f)) { LanguagePicker("To", to) { to = it } }
+                Text("to", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Box(Modifier.weight(1f)) {
+                    LanguagePicker("To", to, alignEnd = true) { to = it }
+                }
             }
             if (engine == 1) {
                 Text(
                     "The first use of a language pair downloads its model.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 8.dp),
+                    modifier = Modifier.padding(top = 4.dp),
                 )
             }
 
@@ -557,19 +570,33 @@ fun TranslateSheet(sourceText: String, onDismiss: () -> Unit) {
                     Spacer(Modifier.width(14.dp))
                     Text("Translating the page…", style = MaterialTheme.typography.bodyLarge)
                 }
-                error != null -> Column(Modifier.padding(top = 12.dp)) {
-                    Text(
-                        error!!,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    TextButton(onClick = { attempt++ }) { Text("Try again") }
+                error != null -> Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text(
+                            "Translation did not finish",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        Text(
+                            error!!,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                        TextButton(onClick = { attempt++ }, modifier = Modifier.padding(top = 4.dp)) {
+                            Text("Try again")
+                        }
+                    }
                 }
                 result != null -> {
                     Surface(
                         shape = MaterialTheme.shapes.large,
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
                     ) {
                         SelectionContainer {
                             BasicText(
@@ -580,26 +607,34 @@ fun TranslateSheet(sourceText: String, onDismiss: () -> Unit) {
                                     lineHeight = 27.sp,
                                     letterSpacing = 0.2.sp,
                                 ),
-                                modifier = Modifier
-                                    .heightIn(max = 360.dp)
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(18.dp),
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
                             )
                         }
                     }
-                    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FlowRow(
+                        Modifier.fillMaxWidth().padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         TextButton(onClick = {
                             val translation = result ?: return@TextButton
                             scope.launch {
                                 clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Translation", translation)))
                             }
-                        }) { Text("Copy") }
+                        }) {
+                            Icon(LibrumIcons.Copy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Copy")
+                        }
                         TextButton(onClick = {
                             val translation = result ?: return@TextButton
                             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, translation)
                             context.startActivity(Intent.createChooser(send, "Share translation"))
-                        }) { Text("Share") }
-                        TextButton(onClick = { showOriginal = !showOriginal }, modifier = Modifier.weight(1f)) {
+                        }) {
+                            Icon(LibrumIcons.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Share")
+                        }
+                        TextButton(onClick = { showOriginal = !showOriginal }) {
                             Text(if (showOriginal) "Hide original" else "Show original")
                         }
                     }
@@ -612,10 +647,7 @@ fun TranslateSheet(sourceText: String, onDismiss: () -> Unit) {
                             BasicText(
                                 sourceText,
                                 style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
-                                modifier = Modifier
-                                    .heightIn(max = 220.dp)
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(14.dp),
+                                modifier = Modifier.padding(16.dp),
                             )
                         }
                     }
@@ -626,16 +658,24 @@ fun TranslateSheet(sourceText: String, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun LanguagePicker(label: String, chosen: String, auto: Boolean = false, onPick: (String) -> Unit) {
+private fun LanguagePicker(
+    label: String,
+    chosen: String,
+    auto: Boolean = false,
+    alignEnd: Boolean = false,
+    onPick: (String) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
-    Box {
+    Box(Modifier.fillMaxWidth(), contentAlignment = if (alignEnd) Alignment.CenterEnd else Alignment.CenterStart) {
         TextButton(onClick = { open = true }) {
             Text(
                 "$label: ${if (chosen == "auto") "Detect" else languageName(chosen)}",
+                modifier = Modifier.weight(1f, fill = false),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Icon(LibrumIcons.ChevronDown, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Icon(LibrumIcons.ChevronDown, contentDescription = null, modifier = Modifier.size(18.dp))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             if (auto) {

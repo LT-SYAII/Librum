@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -150,8 +151,8 @@ fun StatsScreen(store: LibraryStore, settings: AppSettings, onLibrary: () -> Uni
         } else {
             LazyColumn(
                 Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 item(key = "today") { GoalRingCard(todayMillis, goal, streak) { goalDialog = true } }
                 item(key = "week") { WeekCard(dayNames, week, today) }
@@ -331,7 +332,7 @@ private fun GoalRingCard(todayMillis: Long, goal: Int, streak: Int, onGoal: () -
             }
             Spacer(Modifier.width(18.dp))
             Column(Modifier.weight(1f)) {
-                Text("TODAY", style = MaterialTheme.typography.labelSmall, color = brand.deskLabel)
+                Text("Today", style = MaterialTheme.typography.labelMedium, color = brand.deskLabel)
                 Text(
                     when {
                         goal <= 0 -> "Set a daily reading goal"
@@ -354,7 +355,7 @@ private fun GoalRingCard(todayMillis: Long, goal: Int, streak: Int, onGoal: () -
                         Text(
                             "$streak-day streak",
                             style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
-                            color = brand.onLime,
+                            color = brand.onDeskAccent,
                         )
                     }
                 }
@@ -439,8 +440,10 @@ private fun TimeLeftRow(book: Book, millis: Long, onOpen: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .height(60.dp)
-            .clickable(onClick = onOpen),
+            .heightIn(min = 64.dp)
+            .clip(MaterialTheme.shapes.small)
+            .clickable(onClick = onOpen)
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Jacket(book, Modifier.width(34.dp))
@@ -481,9 +484,10 @@ private fun SeeTheFullYear(onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .height(44.dp)
-            .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .heightIn(min = 48.dp)
+            .clip(MaterialTheme.shapes.small)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
