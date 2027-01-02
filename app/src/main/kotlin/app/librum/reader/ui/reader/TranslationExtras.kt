@@ -1,140 +1,112 @@
 package app.librum.reader.ui.reader
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.librum.reader.data.TranslationTools
-import app.librum.reader.ui.Field
+import app.librum.reader.ui.LibrumIcons
 import app.librum.reader.ui.Panel
-import com.google.mlkit.common.model.RemoteModelManager
-import com.google.mlkit.common.model.DownloadConditions
-import com.google.mlkit.nl.translate.TranslateLanguage
-import com.google.mlkit.nl.translate.TranslateRemoteModel
-import com.google.mlkit.nl.translate.Translation
-import com.google.mlkit.nl.translate.TranslatorOptions
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
+import app.librum.reader.ui.theme.LocalBrandColors
 
-private suspend fun modelDownloaded(tag: String): Boolean = suspendCancellableCoroutine { continuation ->
-    val language = TranslateLanguage.fromLanguageTag(tag)
-    if (language == null) {
-        if (continuation.isActive) continuation.resume(false)
-        return@suspendCancellableCoroutine
-    }
-    val model = TranslateRemoteModel.Builder(language).build()
-    RemoteModelManager.getInstance().isModelDownloaded(model)
-        .addOnSuccessListener { if (continuation.isActive) continuation.resume(it) }
-        .addOnFailureListener { if (continuation.isActive) continuation.resume(false) }
-}
-
-private suspend fun deleteModel(tag: String): Boolean = suspendCancellableCoroutine { continuation ->
-    val language = TranslateLanguage.fromLanguageTag(tag)
-    if (language == null) {
-        if (continuation.isActive) continuation.resume(false)
-        return@suspendCancellableCoroutine
-    }
-    val model = TranslateRemoteModel.Builder(language).build()
-    RemoteModelManager.getInstance().deleteDownloadedModel(model)
-        .addOnSuccessListener { if (continuation.isActive) continuation.resume(true) }
-        .addOnFailureListener { if (continuation.isActive) continuation.resume(false) }
-}
-
-private suspend fun downloadPair(tag: String) {
-    val from = TranslateLanguage.fromLanguageTag(if (tag == "en") "id" else "en")
-        ?: throw IllegalArgumentException("Unsupported language")
-    val to = TranslateLanguage.fromLanguageTag(tag) ?: throw IllegalArgumentException("Unsupported language")
-    val translator = Translation.getClient(
-        TranslatorOptions.Builder().setSourceLanguage(from).setTargetLanguage(to).build(),
-    )
-    try {
-        suspendCancellableCoroutine<Unit> { continuation ->
-            translator.downloadModelIfNeeded(DownloadConditions.Builder().build())
-                .addOnSuccessListener { if (continuation.isActive) continuation.resume(Unit) }
-                .addOnFailureListener { if (continuation.isActive) continuation.resumeWithException(it) }
-        }
-    } finally {
-        translator.close()
-    }
-}
-
+/** Manages the DeepL translation key, the downloaded cache, and the custom glossary. */
 @Composable
-fun OfflineModelsPanel(onDismiss: () -> Unit) {
+fun TranslationSettingsPanel(onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var installed by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
-    var busy by remember { mutableStateOf("") }
-    var message by remember { mutableStateOf("") }
-    val languages = remember { TranslateLanguages }
-
-    LaunchedEffect(Unit) {
-        val found = withContext(Dispatchers.IO) {
-            languages.associate { it.tag to runCatching { modelDownloaded(it.tag) }.getOrDefault(false) }
+    val brand = LocalBrandColors.current
+    var key by remember { mutableStateOf(TranslationTools.deepLApiKey(context)) }
+    var status by remember { mutableStateOf("") }
+    Panel("Translation settings", onDismiss) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(36.dp).clip(CircleShape).background(brand.accentSoft),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    LibrumIcons.Sparkle,
+                    contentDescription = null,
+                    tint = brand.onAccentSoft,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("DeepL", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Pages, selections and chapters are translated by DeepL.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
-        installed = found
-    }
-
-    Panel("Offline translation languages", onDismiss) {
         Text(
-            "ML Kit keeps each language model on this device. Downloading uses Wi-Fi or mobile data once; translation then works without a connection.",
+            if (key.isBlank()) "No API key saved. Using DeepL's free web translation."
+            else "Using the official DeepL API.",
+            style = MaterialTheme.typography.bodySmall,
+            color = brand.progressFill,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        OutlinedTextField(
+            value = key,
+            onValueChange = { key = it.trim().take(120) },
+            label = { Text("DeepL API key (optional)") },
+            singleLine = true,
+            shape = MaterialTheme.shapes.medium,
+            visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Button(
+                onClick = {
+                    TranslationTools.setDeepLApiKey(context, key)
+                    status = if (key.isBlank()) "DeepL key removed." else "DeepL key saved."
+                },
+                shape = RoundedCornerShape(14.dp),
+            ) { Text("Save key") }
+            if (key.isNotBlank()) {
+                TextButton(onClick = {
+                    key = ""
+                    TranslationTools.setDeepLApiKey(context, "")
+                    status = "DeepL key removed."
+                }) { Text("Remove") }
+            }
+        }
+        Text(
+            "Free web translation needs no key. Add a free API key ending in :fx from deepl.com/pro-api to use the official DeepL API.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        languages.forEach { language ->
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(language.label, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        if (installed[language.tag] == true) "Downloaded" else "Not downloaded",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (installed[language.tag] == true) {
-                    TextButton(
-                        enabled = busy.isEmpty(),
-                        onClick = {
-                            scope.launch {
-                                busy = language.tag
-                                val ok = withContext(Dispatchers.IO) { runCatching { deleteModel(language.tag) }.getOrDefault(false) }
-                                if (ok) installed = installed + (language.tag to false)
-                                else message = "Could not remove ${language.label}."
-                                busy = ""
-                            }
-                        },
-                    ) { Text("Remove") }
-                } else {
-                    TextButton(
-                        enabled = busy.isEmpty(),
-                        onClick = {
-                            scope.launch {
-                                busy = language.tag
-                                val ok = withContext(Dispatchers.IO) { runCatching { downloadPair(language.tag) }.isSuccess }
-                                if (ok) {
-                                    installed = installed + (language.tag to true)
-                                    message = "${language.label} is ready offline."
-                                } else message = "Downloading ${language.label} did not finish."
-                                busy = ""
-                            }
-                        },
-                    ) { Text(if (busy == language.tag) "Downloading..." else "Download") }
-                }
-            }
+        if (status.isNotBlank()) {
+            Text(
+                status,
+                style = MaterialTheme.typography.labelLarge,
+                color = brand.progressFill,
+                modifier = Modifier.padding(top = 4.dp),
+            )
         }
-        if (busy.isNotEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.bodySmall)
-        TextButton(onClick = {
-            TranslationTools.clearCache(context)
-            TranslationMemory.clear()
-            message = "Translation cache cleared."
-        }) { Text("Clear downloaded translation cache") }
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "${TranslationTools.cacheSize(context)} saved page translations",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = {
+                TranslationTools.clearCache(context)
+                TranslationMemory.clear()
+                status = "Translation cache cleared."
+            }) { Text("Clear cache") }
+        }
+        GlossarySection(context)
     }
 }
 
@@ -162,6 +134,7 @@ fun GlossarySection(context: android.content.Context) {
                 term = ""
                 replace = ""
             },
+            shape = RoundedCornerShape(14.dp),
         ) { Text("Add glossary entry") }
         glossary.forEach { (a, b) ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -172,8 +145,11 @@ fun GlossarySection(context: android.content.Context) {
                 }) { Text("Remove") }
             }
         }
-        val size = remember(glossary) { TranslationTools.cacheSize(context) }
-        Text("$size saved page translation${if (size == 1) "" else "s"} in the local cache", style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val size = TranslationTools.cacheSize(context)
+        Text(
+            "$size saved page translation${if (size == 1) "" else "s"} in the local cache",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

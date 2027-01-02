@@ -63,11 +63,11 @@ fun ReadingTools(prefs:ReaderPreferences, s:ReaderSettings, pdf:Boolean, auto:Bo
             }
             Choices("Page turn",listOf("Slide","Fade","Instant"),s.motion) { i -> prefs.update { it.copy(motion=i) } }
             Toggle("Auto-translate new chapters",s.autoTranslate) { v ->
-                prefs.update { it.copy(autoTranslate=v, pair=if(v && it.pair.isBlank()) "0|auto|en" else it.pair) }
+                prefs.update { it.copy(autoTranslate=v, pair=if(v && it.pair.isBlank()) "deepl|auto|en" else it.pair) }
             }
             if(s.pair.isNotBlank()) {
                 val parts=s.pair.split('|')
-                Text("Translation: ${if(parts.getOrNull(0)=="ml") "ML Kit" else "Google"} · ${parts.getOrNull(1).orEmpty()} to ${parts.getOrNull(2).orEmpty()}",
+                Text("Translation: DeepL · ${parts.getOrNull(1).orEmpty()} to ${parts.getOrNull(2).orEmpty()}",
                     style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Toggle("Spoiler protection",s.spoiler) { v -> prefs.update { it.copy(spoiler=v) } }

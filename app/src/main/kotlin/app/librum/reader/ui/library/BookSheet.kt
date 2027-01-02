@@ -42,6 +42,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.semantics.Role
+import app.librum.reader.ui.PillTag
+import app.librum.reader.ui.ProgressLine
+import app.librum.reader.ui.theme.Literata
+import app.librum.reader.ui.theme.LocalBrandColors
 import app.librum.reader.Book
 import app.librum.reader.ui.LibrumIcons
 import app.librum.reader.ui.location
@@ -70,81 +81,145 @@ fun BookSheet(
     onPin: () -> Unit = {},
     onPrivate: () -> Unit = {},
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val brand = LocalBrandColors.current
+    val series = book.series()
+    val genre = book.genre()
+    val synopsis = book.synopsis()
+    val rating = book.rating()
+    val finished = book.status == Book.FINISHED
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    ) {
         Column(
             Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
+                .padding(horizontal = 22.dp)
                 .padding(bottom = 28.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Jacket(book, Modifier.width(96.dp))
-                Spacer(Modifier.width(20.dp))
+                Jacket(book, Modifier.width(96.dp).shadow(6.dp, RoundedCornerShape(4.dp)))
+                Spacer(Modifier.width(18.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(book.title, style = MaterialTheme.typography.headlineSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     Text(
+                        book.title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = brand.ink,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (book.author.isNotBlank()) Text(
                         book.author,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = brand.muted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 4.dp),
                     )
-                    Text(
-                        book.format + ", " + if (book.pdf()) "${book.count} pages" else "${book.count} ${if (book.count == 1) "chapter" else "chapters"}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 6.dp),
+                    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        PillTag(
+                            book.format,
+                            background = brand.accentSoft,
+                            content = brand.onAccentSoft,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (book.pdf()) "${book.count} pages" else "${book.count} ${if (book.count == 1) "chapter" else "chapters"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = brand.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(top = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = book.favorite(),
+                    onClick = onFavorite,
+                    label = { Text("Favorite") },
+                    leadingIcon = { Icon(LibrumIcons.Star, null, Modifier.size(16.dp)) },
+                )
+                FilterChip(
+                    selected = book.pinned(),
+                    onClick = onPin,
+                    label = { Text("Pin to top") },
+                    leadingIcon = { Icon(LibrumIcons.Pin, null, Modifier.size(16.dp)) },
+                )
+            }
+            if (series.isNotBlank() || genre.isNotBlank() || synopsis.isNotBlank() || rating > 0) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 14.dp)
+                        .clip(MaterialTheme.shapes.medium)
+                        .background(brand.cardSurface)
+                        .padding(14.dp),
+                ) {
+                    val details = listOfNotNull(
+                        series.takeIf { it.isNotBlank() }?.let { "Series · $it${if (book.seriesIndex() > 0) " #${book.seriesIndex()}" else ""}" },
+                        genre.takeIf { it.isNotBlank() }?.let { "Genre · $it" },
+                        rating.takeIf { it > 0 }?.let { "Rated $it/5" },
+                    )
+                    details.forEachIndexed { index, line ->
+                        Text(
+                            line,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = brand.muted,
+                            modifier = Modifier.padding(top = if (index == 0) 0.dp else 4.dp),
+                        )
+                    }
+                    if (synopsis.isNotBlank()) Text(
+                        synopsis,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = Literata),
+                        color = brand.ink,
+                        modifier = Modifier.padding(top = if (details.isEmpty()) 0.dp else 8.dp),
                     )
                 }
             }
 
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(book.favorite(), { onFavorite() }, { Text("Favorite") },
-                    leadingIcon = { Icon(LibrumIcons.Star, null, Modifier.size(16.dp)) })
-                FilterChip(book.pinned(), { onPin() }, { Text("Pin to top") },
-                    leadingIcon = { Icon(LibrumIcons.Pin, null, Modifier.size(16.dp)) })
-            }
-            val series = book.series()
-            val genre = book.genre()
-            val notes = book.synopsis()
-            if (series.isNotBlank() || genre.isNotBlank() || notes.isNotBlank() || book.rating() > 0) {
-                Column(Modifier.padding(top = 12.dp)) {
-                    val heading = listOfNotNull(
-                        series.takeIf { it.isNotBlank() }?.let { "$it${if (book.seriesIndex() > 0) " #${book.seriesIndex()}" else ""}" },
-                        genre.takeIf { it.isNotBlank() },
-                        book.rating().takeIf { it > 0 }?.let { "Rated $it/5" },
-                    ).joinToString(" · ")
-                    if (heading.isNotBlank()) Text(heading, style = MaterialTheme.typography.labelLarge)
-                    if (notes.isNotBlank()) Text(notes, style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+            Row(
+                Modifier.fillMaxWidth().padding(top = 20.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        when {
+                            finished -> "Finished"
+                            book.status == Book.READING -> "${book.percent}% read"
+                            else -> "Not started"
+                        },
+                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
+                        color = brand.ink,
+                    )
+                    Text(
+                        book.location(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = brand.muted,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                if (book.status == Book.READING) {
+                    PillTag("${book.percent}%", background = brand.goldSoft, content = brand.onGoldSoft)
                 }
             }
-            val finished = book.status == Book.FINISHED
-            Text(
-                when {
-                    finished -> "Finished"
-                    book.status == Book.READING -> "${book.percent}% read"
-                    else -> "Not started"
-                },
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(top = 24.dp),
-            )
-            LinearProgressIndicator(
-                progress = { if (finished) 1f else book.percent / 100f },
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(6.dp),
-            )
-            Text(
-                book.location(),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 6.dp),
+            ProgressLine(
+                progress = if (finished) 1f else book.percent / 100f,
+                modifier = Modifier.padding(top = 10.dp),
+                height = 6.dp,
             )
 
             Text(
                 "Reading status",
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 24.dp),
+                color = brand.muted,
+                modifier = Modifier.padding(top = 22.dp),
             )
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                 Book.STATUSES.forEachIndexed { index, label ->
@@ -162,8 +237,8 @@ fun BookSheet(
             Text(
                 "Shelf",
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 24.dp),
+                color = brand.muted,
+                modifier = Modifier.padding(top = 22.dp),
             )
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp),
@@ -180,7 +255,11 @@ fun BookSheet(
                 )
             }
 
-            Button(onClick = onRead, modifier = Modifier.fillMaxWidth().padding(top = 28.dp).heightIn(min = 48.dp)) {
+            Button(
+                onClick = onRead,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 24.dp).heightIn(min = 52.dp),
+            ) {
                 Icon(LibrumIcons.Play, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(10.dp))
                 Text(
@@ -189,43 +268,68 @@ fun BookSheet(
                         finished -> "Read again"
                         else -> "Start reading"
                     },
+                    style = MaterialTheme.typography.titleMedium,
                 )
             }
             if (savedPlaces > 0) {
-                Text(
-                    "$savedPlaces saved ${if (savedPlaces == 1) "place" else "places"} in this book",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 12.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        LibrumIcons.Bookmark,
+                        contentDescription = null,
+                        tint = brand.muted,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "$savedPlaces saved ${if (savedPlaces == 1) "place" else "places"} in this book",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = brand.muted,
+                    )
+                }
+            }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 16.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(brand.cardSurface),
+            ) {
+                SheetRow(LibrumIcons.Pen, "Edit details", onEdit)
+                SheetRow(
+                    LibrumIcons.Pin,
+                    if (book.hidden) "Remove from private shelf" else "Move to private shelf",
+                    onPrivate,
                 )
-            }
-            TextButton(
-                onClick = onEdit,
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-            ) {
-                Icon(LibrumIcons.Pen, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(10.dp))
-                Text("Edit details")
-            }
-            TextButton(
-                onClick = onPrivate,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(LibrumIcons.Pin, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(10.dp))
-                Text(if (book.hidden) "Remove from private shelf" else "Move to private shelf")
-            }
-            TextButton(
-                onClick = onRemove,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            ) {
-                Icon(LibrumIcons.Trash, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(10.dp))
-                Text("Remove from library")
+                SheetRow(LibrumIcons.Trash, "Remove from library", onRemove, danger = true)
             }
         }
+    }
+}
+
+@Composable
+private fun SheetRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, danger: Boolean = false) {
+    val brand = LocalBrandColors.current
+    val tint = if (danger) MaterialTheme.colorScheme.error else brand.ink
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(12.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge, color = tint, modifier = Modifier.weight(1f))
+        Icon(
+            LibrumIcons.ChevronRight,
+            contentDescription = null,
+            tint = tint.copy(alpha = 0.45f),
+            modifier = Modifier.size(16.dp),
+        )
     }
 }
 

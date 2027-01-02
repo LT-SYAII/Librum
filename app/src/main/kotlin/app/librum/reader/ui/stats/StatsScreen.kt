@@ -8,7 +8,6 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -42,8 +41,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
@@ -65,10 +62,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -82,20 +78,24 @@ import app.librum.reader.Book
 import app.librum.reader.ReadingReminder
 import app.librum.reader.data.AppSettings
 import app.librum.reader.data.LibraryStore
-import app.librum.reader.data.ReadingDay
 import app.librum.reader.data.Session
 import app.librum.reader.ui.LibrumIcons
+import app.librum.reader.ui.PillTag
+import app.librum.reader.ui.ProgressLine
+import app.librum.reader.ui.SectionHeading
 import app.librum.reader.ui.estimatedMinutesLeft
 import app.librum.reader.ui.formatDuration
 import app.librum.reader.ui.library.Jacket
+import app.librum.reader.ui.motionMillis
 import app.librum.reader.ui.theme.LibrumMotion
 import app.librum.reader.ui.theme.LocalBrandColors
+import java.time.Instant
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlin.math.max
-import kotlin.math.roundToInt
 
 private val DayInitials = arrayOf("M", "T", "W", "T", "F", "S", "S")
 private val DayNames = arrayOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -143,6 +143,13 @@ fun StatsScreen(store: LibraryStore, settings: AppSettings, onLibrary: () -> Uni
             .mapNotNull { entry -> books?.firstOrNull { it.id == entry.key }?.let { it to entry.value } }
             .sortedByDescending { it.second }
     }
+    val finishedBooks = remember(books, completions) {
+        val finishedAt = completions.associate { it.first to it.second }
+        books.orEmpty()
+            .filter { it.status == Book.FINISHED }
+            .sortedByDescending { finishedAt[it.id] ?: it.opened }
+            .map { it to finishedAt[it.id] }
+    }
     var detail by rememberSaveable { mutableStateOf(false) }
     var goalDialog by rememberSaveable { mutableStateOf(false) }
     var monthlyDialog by rememberSaveable { mutableStateOf(false) }
@@ -154,7 +161,29 @@ fun StatsScreen(store: LibraryStore, settings: AppSettings, onLibrary: () -> Uni
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            TopAppBar(title = { Text("Activity", style = MaterialTheme.typography.displaySmall) })
+            TopAppBar(
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(MaterialTheme.colorScheme.primary),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                LibrumIcons.Activity,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Text("Activity", style = MaterialTheme.typography.displaySmall)
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+            )
         },
     ) { padding ->
         if (total <= 0L) {
@@ -162,19 +191,33 @@ fun StatsScreen(store: LibraryStore, settings: AppSettings, onLibrary: () -> Uni
         } else {
             LazyColumn(
                 Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 item(key = "today") { GoalRingCard(todayMillis, goal, streak) { goalDialog = true } }
+                item(key = "week") { WeekCard(dayNames, week, today) }
                 item(key = "monthly") {
                     MonthlyChallengeCard(monthMillis(daily, YearMonth.from(today)), monthlyGoal) { monthlyDialog = true }
                 }
-                item(key = "week") { WeekCard(dayNames, week, today) }
                 item(key = "records") {
                     RecordsCard(daily, sessions, books.orEmpty().count { it.status == Book.FINISHED })
                 }
                 item(key = "insights") { InsightsCard(daily, sessions, books) }
-                item(key = "left-heading") { SectionTitle("Time left") }
+                item(key = "heatmap") { ReadingHeatmap(today, daily) }
+                if (finishedBooks.isNotEmpty()) {
+                    item(key = "finished-heading") {
+                        SectionHeading("Finished books", meta = finishedBooks.size.toString())
+                    }
+                    item(key = "finished") {
+                        FinishedBooksCard(finishedBooks, onOpen = onOpen)
+                    }
+                }
+                item(key = "left-heading") {
+                    SectionHeading(
+                        "Time left",
+                        meta = if (rows.isEmpty()) null else "${rows.size} ${if (rows.size == 1) "book" else "books"}",
+                    )
+                }
                 if (rows.isEmpty()) {
                     item(key = "left-empty") {
                         Text(
@@ -205,8 +248,8 @@ fun StatsScreen(store: LibraryStore, settings: AppSettings, onLibrary: () -> Uni
                     .padding(bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                ReadingHeatmap(today, daily)
                 ReadingCalendar(today, daily)
+                ReadingHeatmap(today, daily)
             }
         }
     }
@@ -236,14 +279,23 @@ fun StatsScreen(store: LibraryStore, settings: AppSettings, onLibrary: () -> Uni
 @Composable
 private fun ReadingCalendar(today: LocalDate, daily: Map<String, Long>) {
     val colors = MaterialTheme.colorScheme
+    val brand = LocalBrandColors.current
     val dates = remember(today) { (27 downTo 0).map { today.minusDays(it.toLong()) } }
     val formatter = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM) }
     var selected by rememberSaveable(today.toEpochDay()) { mutableStateOf(today.toString()) }
-    Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainerLow) {
+    val duration = motionMillis(LibrumMotion.Quick)
+    Surface(shape = MaterialTheme.shapes.large, color = brand.cardSurface) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Last four weeks", style = MaterialTheme.typography.titleLarge)
-            Text("${LocalDate.parse(selected).format(formatter)} · ${formatDuration(daily[selected] ?: 0)}",
-                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Last four weeks", style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp), modifier = Modifier.weight(1f))
+                Icon(LibrumIcons.Calendar, contentDescription = null, tint = brand.muted, modifier = Modifier.size(18.dp))
+            }
+            Text(
+                "${LocalDate.parse(selected).format(formatter)} · ${formatDuration(daily[selected] ?: 0)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = brand.muted,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
             dates.chunked(7).forEach { week ->
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     week.forEach { date ->
@@ -254,17 +306,22 @@ private fun ReadingCalendar(today: LocalDate, daily: Map<String, Long>) {
                                 selected == day -> colors.primary
                                 time >= 600_000 -> colors.secondaryContainer
                                 time > 0 -> colors.surfaceContainerHighest
-                                else -> colors.surface
+                                else -> brand.surfaceRaised
                             },
-                            animationSpec = tween(LibrumMotion.Quick),
+                            animationSpec = tween(duration),
                             label = "calendar day",
                         )
-                        Box(Modifier.weight(1f).height(48.dp).clip(MaterialTheme.shapes.small)
-                            .background(background).clickable { selected = day }
-                            .semantics { contentDescription = "${date.format(formatter)}: ${formatDuration(time)}" },
-                            contentAlignment = Alignment.Center) {
-                            Text("${date.dayOfMonth}", style = MaterialTheme.typography.labelMedium,
-                                color = if (selected == day) colors.onPrimary else colors.onSurface)
+                        Box(
+                            Modifier.weight(1f).height(46.dp).clip(MaterialTheme.shapes.small)
+                                .background(background).clickable { selected = day }
+                                .semantics { contentDescription = "${date.format(formatter)}: ${formatDuration(time)}" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "${date.dayOfMonth}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selected == day) colors.onPrimary else colors.onSurface,
+                            )
                         }
                     }
                 }
@@ -276,19 +333,29 @@ private fun ReadingCalendar(today: LocalDate, daily: Map<String, Long>) {
 @Composable
 private fun ReadingHeatmap(today: LocalDate, daily: Map<String, Long>) {
     val colors = MaterialTheme.colorScheme
+    val brand = LocalBrandColors.current
     val days = remember(today) { (363 downTo 0).map { today.minusDays(it.toLong()) } }
     val peak = remember(daily) { max(1L, daily.values.maxOrNull() ?: 1L) }
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
-    val reveal by animateFloatAsState(if (shown) 1f else 0f, tween(900), label = "year reveal")
-    Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainerLow) {
-        Column(Modifier.fillMaxWidth().padding(20.dp)) {
-            Text("The reading year", style = MaterialTheme.typography.titleLarge)
-            Text(
-                "52 weeks, darkest for the longest days",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-            )
+    val reveal by animateFloatAsState(
+        if (shown) 1f else 0f,
+        tween(motionMillis(900)),
+        label = "year reveal",
+    )
+    Surface(shape = MaterialTheme.shapes.large, color = brand.cardSurface) {
+        Column(Modifier.fillMaxWidth().padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("The reading year", style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp))
+                    Text(
+                        "52 weeks, darkest for the longest days",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = brand.muted,
+                    )
+                }
+                Icon(LibrumIcons.Calendar, contentDescription = null, tint = brand.muted, modifier = Modifier.size(18.dp))
+            }
             Canvas(Modifier.fillMaxWidth().padding(top = 14.dp).height(92.dp)) {
                 val cell = minOf(size.width / 52f, size.height / 7f)
                 val gap = (cell * 0.18f).coerceAtLeast(1f)
@@ -304,6 +371,29 @@ private fun ReadingHeatmap(today: LocalDate, daily: Map<String, Long>) {
                     )
                 }
             }
+            Row(
+                Modifier.fillMaxWidth().padding(top = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "${daily.count { it.value > 0 }} reading ${if (daily.count { it.value > 0 } == 1) "day" else "days"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = brand.muted,
+                    modifier = Modifier.weight(1f),
+                )
+                Text("Less", style = MaterialTheme.typography.labelSmall, color = brand.muted)
+                listOf(0.25f, 0.5f, 0.75f, 1f).forEach { step ->
+                    Box(
+                        Modifier
+                            .padding(start = 4.dp)
+                            .size(9.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(colors.primary.copy(alpha = 0.18f + 0.82f * step)),
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                Text("More", style = MaterialTheme.typography.labelSmall, color = brand.muted)
+            }
         }
     }
 }
@@ -314,7 +404,7 @@ private fun GoalRingCard(todayMillis: Long, goal: Int, streak: Int, onGoal: () -
     val minutes = (todayMillis / 60_000).toInt()
     val fraction by animateFloatAsState(
         targetValue = if (goal > 0) (minutes.toFloat() / goal).coerceIn(0f, 1f) else 0f,
-        animationSpec = tween(LibrumMotion.Slow),
+        animationSpec = tween(motionMillis(LibrumMotion.Slow)),
         label = "goal ring",
     )
     Surface(
@@ -325,69 +415,99 @@ private fun GoalRingCard(todayMillis: Long, goal: Int, streak: Int, onGoal: () -
             .fillMaxWidth()
             .clickable(onClickLabel = "Set daily goal", onClick = onGoal),
     ) {
-        Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(112.dp), contentAlignment = Alignment.Center) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val stroke = 10.dp.toPx()
-                    val inset = stroke / 2
-                    val arc = Size(size.width - stroke, size.height - stroke)
-                    drawArc(
-                        color = brand.goalTrack,
-                        startAngle = -90f,
-                        sweepAngle = 360f,
-                        useCenter = false,
-                        topLeft = Offset(inset, inset),
-                        size = arc,
-                        style = Stroke(stroke, cap = StrokeCap.Round),
-                    )
-                    if (fraction > 0f) {
+        Box(Modifier.fillMaxWidth()) {
+            Canvas(Modifier.matchParentSize()) {
+                drawCircle(
+                    color = brand.deskAccent.copy(alpha = 0.06f),
+                    radius = size.minDimension * 0.6f,
+                    center = Offset(size.width * 0.94f, size.height * 0.02f),
+                )
+            }
+            Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(108.dp), contentAlignment = Alignment.Center) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val stroke = 10.dp.toPx()
+                        val inset = stroke / 2
+                        val arc = Size(size.width - stroke, size.height - stroke)
                         drawArc(
-                            color = brand.deskAccent,
+                            color = brand.goalTrack,
                             startAngle = -90f,
-                            sweepAngle = 360f * fraction,
+                            sweepAngle = 360f,
                             useCenter = false,
                             topLeft = Offset(inset, inset),
                             size = arc,
                             style = Stroke(stroke, cap = StrokeCap.Round),
                         )
+                        if (fraction > 0f) {
+                            drawArc(
+                                color = brand.deskAccent,
+                                startAngle = -90f,
+                                sweepAngle = 360f * fraction,
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = arc,
+                                style = Stroke(stroke, cap = StrokeCap.Round),
+                            )
+                        }
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            "$minutes",
+                            style = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp, lineHeight = 34.sp),
+                            color = brand.onDesk,
+                        )
+                        Text(
+                            if (goal > 0) "of $goal min" else "min",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = brand.onDesk.copy(alpha = 0.7f),
+                        )
                     }
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        "$minutes",
-                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp, lineHeight = 34.sp),
-                        color = brand.onDesk,
-                    )
-                    Text("min", style = MaterialTheme.typography.labelSmall, color = brand.onDesk.copy(alpha = 0.7f))
-                }
-            }
-            Spacer(Modifier.width(18.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Today", style = MaterialTheme.typography.labelMedium, color = brand.deskLabel)
-                Text(
-                    when {
-                        goal <= 0 -> "Set a daily reading goal"
-                        minutes >= goal -> "Goal reached today"
-                        minutes == 0 -> "${goal} min is waiting for you"
-                        else -> "${goal - minutes} min to reach your $goal min goal"
-                    },
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 21.sp),
-                    color = brand.onDesk,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-                if (streak > 0) {
-                    Row(
-                        Modifier
-                            .padding(top = 12.dp)
-                            .clip(CircleShape)
-                            .background(brand.deskAccent)
-                            .padding(horizontal = 12.dp, vertical = 5.dp),
-                    ) {
-                        Text(
-                            "$streak-day streak",
-                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
-                            color = brand.onDeskAccent,
+                Spacer(Modifier.width(18.dp))
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            LibrumIcons.Target,
+                            contentDescription = null,
+                            tint = brand.deskAccent,
+                            modifier = Modifier.size(16.dp),
                         )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Today", style = MaterialTheme.typography.labelMedium, color = brand.deskLabel)
+                    }
+                    Text(
+                        when {
+                            goal <= 0 -> "Set a daily reading goal"
+                            minutes >= goal -> "Goal reached today"
+                            minutes == 0 -> "${goal} min is waiting for you"
+                            else -> "${goal - minutes} min to reach your $goal min goal"
+                        },
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 21.sp),
+                        color = brand.onDesk,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                    if (streak > 0) {
+                        Row(
+                            Modifier
+                                .padding(top = 12.dp)
+                                .clip(CircleShape)
+                                .background(brand.deskAccent)
+                                .padding(horizontal = 12.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                LibrumIcons.Flame,
+                                contentDescription = null,
+                                tint = brand.onDeskAccent,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                "$streak-day streak",
+                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
+                                color = brand.onDeskAccent,
+                            )
+                        }
                     }
                 }
             }
@@ -416,19 +536,31 @@ private fun WeekCard(days: List<LocalDate>, values: List<Long>, today: LocalDate
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    "This week",
-                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
-                    modifier = Modifier.weight(1f),
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "This week",
+                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
+                        color = brand.ink,
+                    )
+                    Text(
+                        if (weekTotal > 0) "${formatDuration(weekTotal)} across 7 days" else "No reading yet this week",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = brand.muted,
+                        modifier = Modifier.padding(top = 1.dp),
+                    )
+                }
+                PillTag(
+                    formatDuration(weekTotal),
+                    background = brand.surfaceRaised,
+                    content = brand.ink,
                 )
-                Text(formatDuration(weekTotal), style = MaterialTheme.typography.bodySmall, color = brand.muted)
             }
             Row(
                 Modifier
                     .fillMaxWidth()
                     .padding(top = 16.dp)
-                    .height(130.dp)
+                    .height(140.dp)
                     .semantics {
                         contentDescription = "This week: " + days.indices.joinToString(", ") {
                             "${DayNames[days[it].dayOfWeek.value - 1]} ${values[it] / 60_000} minutes"
@@ -440,12 +572,23 @@ private fun WeekCard(days: List<LocalDate>, values: List<Long>, today: LocalDate
                 days.forEachIndexed { index, date ->
                     val fraction = (values[index].toFloat() / top).coerceIn(0f, 1f)
                     val isToday = date == today
+                    val bar by animateDpAsState(
+                        targetValue = if (values[index] <= 0L) 4.dp else maxOf(8.dp, 92.dp * fraction),
+                        animationSpec = tween(motionMillis(LibrumMotion.Slow)),
+                        label = "week bar",
+                    )
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            if (values[index] > 0) "${max(1, (values[index] / 60_000).toInt())}m" else "",
+                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp, fontSize = 10.sp),
+                            color = if (isToday) brand.ink else brand.muted,
+                            maxLines = 1,
+                        )
                         Box(Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.BottomCenter) {
                             Box(
                                 Modifier
                                     .fillMaxWidth(0.62f)
-                                    .height(maxOf(4.dp, 100.dp * fraction))
+                                    .height(bar)
                                     .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
                                     .background(if (isToday) brand.pine else brand.weekBar),
                             )
@@ -465,49 +608,98 @@ private fun WeekCard(days: List<LocalDate>, values: List<Long>, today: LocalDate
 }
 
 @Composable
+private fun FinishedBooksCard(books: List<Pair<Book, Long?>>, onOpen: (String) -> Unit) {
+    val brand = LocalBrandColors.current
+    val formatter = remember { DateTimeFormatter.ofPattern("d MMM yyyy") }
+    Surface(shape = MaterialTheme.shapes.large, color = brand.cardSurface, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+            books.take(5).forEach { (book, finishedAt) ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpen(book.id) }
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Jacket(book, Modifier.width(32.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            book.title,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = brand.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            finishedAt?.let {
+                                "Finished ${Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate().format(formatter)}"
+                            } ?: book.author.ifBlank { "Finished" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = brand.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    PillTag("Finished", background = brand.claySoft, content = brand.onClaySoft)
+                }
+            }
+            if (books.size > 5) {
+                Text(
+                    "+${books.size - 5} more",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = brand.muted,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun TimeLeftRow(book: Book, millis: Long, onOpen: () -> Unit, onDetails: () -> Unit = {}) {
     val brand = LocalBrandColors.current
     val left = estimatedMinutesLeft(book.percent, millis)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .clip(MaterialTheme.shapes.small)
-            .clickable(onClick = onOpen)
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = brand.cardSurface,
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen),
     ) {
-        Jacket(book, Modifier.width(34.dp))
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    book.title,
-                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    left?.let { "$it min left" } ?: "${book.percent}% read",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = brand.muted,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.padding(end = 2.dp),
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Jacket(book, Modifier.width(38.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        book.title,
+                        style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
+                        color = brand.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        left?.let { "$it min left" } ?: "${book.percent}% read",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = brand.muted,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(end = 2.dp),
+                    )
+                }
+                ProgressLine(
+                    progress = book.percent / 100f,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    height = 4.dp,
                 )
             }
-            LinearProgressIndicator(
-                progress = { book.percent / 100f },
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(4.dp),
-                color = brand.progressFill,
-                trackColor = brand.progressTrack,
-                drawStopIndicator = {},
-            )
-        }
-        IconButton(onClick = onDetails) {
-            Icon(LibrumIcons.Clock, contentDescription = "Reading details for ${book.title}", modifier = Modifier.size(20.dp))
+            IconButton(onClick = onDetails) {
+                Icon(LibrumIcons.Clock, contentDescription = "Reading details for ${book.title}", modifier = Modifier.size(20.dp), tint = brand.muted)
+            }
         }
     }
 }
@@ -519,11 +711,14 @@ private fun SeeTheFullYear(onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clip(MaterialTheme.shapes.small)
+            .clip(MaterialTheme.shapes.medium)
+            .background(brand.cardSurface)
             .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Icon(LibrumIcons.Calendar, contentDescription = null, tint = brand.progressFill, modifier = Modifier.size(19.dp))
+        Spacer(Modifier.width(10.dp))
         Text(
             "See the full year",
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
@@ -569,36 +764,32 @@ private fun GoalDialog(goal: Int, reminder: Boolean, onGoal: (Int) -> Unit, onRe
 
 @Composable
 private fun EmptyActivity(modifier: Modifier, onLibrary: () -> Unit) {
+    val brand = LocalBrandColors.current
     Column(
         modifier.padding(horizontal = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Box(
-            Modifier.size(104.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                LibrumIcons.Clock,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(48.dp),
-            )
-        }
+        app.librum.reader.ui.EmptyArtwork("clock")
         Text(
             "The first minutes",
             style = MaterialTheme.typography.headlineSmall,
+            color = brand.ink,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 20.dp),
+            modifier = Modifier.padding(top = 12.dp),
         )
         Text(
             "Time spent in the reader adds up here. Open a book, turn a few pages, and come back to see the shape of your week.",
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = brand.muted,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 8.dp),
         )
-        Button(onClick = onLibrary, modifier = Modifier.padding(top = 20.dp)) { Text("Browse the library") }
+        Button(
+            onClick = onLibrary,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.padding(top = 20.dp),
+        ) { Text("Browse the library") }
     }
 }
 

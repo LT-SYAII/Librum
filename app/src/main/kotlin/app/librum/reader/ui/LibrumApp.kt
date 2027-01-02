@@ -63,6 +63,7 @@ import app.librum.reader.ui.reader.ReaderScreen
 import app.librum.reader.ui.stats.StatsScreen
 import app.librum.reader.ui.theme.LibrumMotion
 import app.librum.reader.ui.theme.LibrumTheme
+import app.librum.reader.ui.theme.LocalReducedMotion
 import kotlinx.coroutines.launch
 
 private val Destinations = listOf(
@@ -106,6 +107,8 @@ fun LibrumApp(store: LibraryStore, settings: AppSettings, reader: ReaderPreferen
 
     LibrumTheme(wallpaperColors = wallpaper, accent = accent) {
         AppLockGate(settings) {
+        val reduced = LocalReducedMotion.current
+        fun duration(ms: Int) = if (reduced) 0 else ms
         val snackbar = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
         LaunchedEffect(store) {
@@ -129,8 +132,8 @@ fun LibrumApp(store: LibraryStore, settings: AppSettings, reader: ReaderPreferen
                 Row(Modifier.fillMaxSize()) {
                     AnimatedVisibility(
                         visible = rail && !reading,
-                        enter = expandHorizontally(tween(LibrumMotion.Standard)) + fadeIn(tween(LibrumMotion.Standard)),
-                        exit = shrinkHorizontally(tween(LibrumMotion.Quick)) + fadeOut(tween(LibrumMotion.Quick)),
+                        enter = expandHorizontally(tween(duration(LibrumMotion.Standard))) + fadeIn(tween(duration(LibrumMotion.Standard))),
+                        exit = shrinkHorizontally(tween(duration(LibrumMotion.Quick))) + fadeOut(tween(duration(LibrumMotion.Quick))),
                     ) {
                         LibrumNavigationRail(
                             destinations = Destinations,
@@ -152,8 +155,8 @@ fun LibrumApp(store: LibraryStore, settings: AppSettings, reader: ReaderPreferen
                         bottomBar = {
                             AnimatedVisibility(
                                 visible = !rail && !reading,
-                                enter = slideInVertically(tween(LibrumMotion.Standard)) { it } + fadeIn(tween(LibrumMotion.Standard)),
-                                exit = slideOutVertically(tween(LibrumMotion.Quick)) { it } + fadeOut(tween(LibrumMotion.Quick)),
+                                enter = slideInVertically(tween(duration(LibrumMotion.Standard))) { it } + fadeIn(tween(duration(LibrumMotion.Standard))),
+                                exit = slideOutVertically(tween(duration(LibrumMotion.Quick))) { it } + fadeOut(tween(duration(LibrumMotion.Quick))),
                             ) {
                                 LibrumNavigationBar(
                                     destinations = Destinations,
@@ -172,31 +175,31 @@ fun LibrumApp(store: LibraryStore, settings: AppSettings, reader: ReaderPreferen
                                     startDestination = "library",
                                     enterTransition = {
                                         if (targetState.isReader()) {
-                                            fadeIn(tween(LibrumMotion.Slow)) +
-                                                scaleIn(initialScale = 0.94f, animationSpec = tween(LibrumMotion.Slow))
+                                            fadeIn(tween(duration(LibrumMotion.Slow))) +
+                                                scaleIn(initialScale = if (reduced) 1f else 0.94f, animationSpec = tween(duration(LibrumMotion.Slow)))
                                         } else {
-                                            fadeIn(tween(LibrumMotion.Standard)) +
-                                                slideInVertically(tween(LibrumMotion.Standard)) { it / 28 }
+                                            fadeIn(tween(duration(LibrumMotion.Standard))) +
+                                                slideInVertically(tween(duration(LibrumMotion.Standard))) { if (reduced) 0 else it / 28 }
                                         }
                                     },
                                     exitTransition = {
                                         if (initialState.isReader()) {
-                                            fadeOut(tween(LibrumMotion.Quick)) +
-                                                scaleOut(targetScale = 0.96f, animationSpec = tween(LibrumMotion.Quick))
+                                            fadeOut(tween(duration(LibrumMotion.Quick))) +
+                                                scaleOut(targetScale = if (reduced) 1f else 0.96f, animationSpec = tween(duration(LibrumMotion.Quick)))
                                         } else {
-                                            fadeOut(tween(LibrumMotion.Quick))
+                                            fadeOut(tween(duration(LibrumMotion.Quick)))
                                         }
                                     },
                                     popEnterTransition = {
-                                        fadeIn(tween(LibrumMotion.Standard)) +
-                                            slideInVertically(tween(LibrumMotion.Standard)) { -it / 28 }
+                                        fadeIn(tween(duration(LibrumMotion.Standard))) +
+                                            slideInVertically(tween(duration(LibrumMotion.Standard))) { if (reduced) 0 else -it / 28 }
                                     },
                                     popExitTransition = {
                                         if (initialState.isReader()) {
-                                            fadeOut(tween(LibrumMotion.Quick)) +
-                                                scaleOut(targetScale = 0.96f, animationSpec = tween(LibrumMotion.Quick))
+                                            fadeOut(tween(duration(LibrumMotion.Quick))) +
+                                                scaleOut(targetScale = if (reduced) 1f else 0.96f, animationSpec = tween(duration(LibrumMotion.Quick)))
                                         } else {
-                                            fadeOut(tween(LibrumMotion.Quick))
+                                            fadeOut(tween(duration(LibrumMotion.Quick)))
                                         }
                                     },
                                 ) {
@@ -225,6 +228,7 @@ fun LibrumApp(store: LibraryStore, settings: AppSettings, reader: ReaderPreferen
                                         NotebookScreen(
                                             store = store,
                                             onOpen = { mark -> openBook(mark.book, mark.section, mark.start) },
+                                            onLibrary = { navController.openTab("library") },
                                         )
                                     }
                                     composable("stats") {

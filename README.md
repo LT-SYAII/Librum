@@ -1,6 +1,6 @@
 # Librum
 
-Librum is a novel reader for Android 8.0 and later that works offline; only the optional page translation uses the network. Tap **Read** to open the first of three original short stories, or **Import** to pick your own books. You can install the [0.6.0 test APK](https://github.com/LT-SYAII/Librum/releases/tag/v0.6.0) over the signed 0.1.0 release to keep your library.
+Librum is a novel reader for Android 8.0 and later that works offline; only the optional page translation uses the network. Tap **Read** to open the first of three original short stories, or **Import** to pick your own books. You can install the [0.7.0 test APK](https://github.com/LT-SYAII/Librum/releases/tag/v0.7.0) over the signed 0.1.0 release to keep your library.
 
 ## Reading
 
@@ -12,7 +12,7 @@ Imports are limited to 128 MB per file, or 8 MB for plain text. Importing the sa
 
 Tap the chapter title for contents and saved places. **Aa** controls reading flow, type size, typeface, line spacing, margins, justification, hyphenation, a font file of your own, brightness, and page color, including Sepia, Coffee, Forest, and AMOLED palettes. Long-press text to highlight it in one of three colors or attach a note. **Reading tools** adds auto-scroll with adjustable speed, focus on one paragraph, bold text, first-line indent, paragraph spacing, page-turn animation, tap-zone mapping, a background image with opacity, a sleep timer, and per-book settings. Settings can be saved and reapplied as named presets.
 
-Long-press a passage and choose **Translate** to translate the page: its language is detected, and the text goes into your device's language unless you pick another. Choose Google Translate online or ML Kit on device (the first use of a language pair downloads its model). The translation sheet keeps a persistent cache, supports a personal glossary, saves words to the book journal, and can open a bilingual or translated reading view. **Reading tools** can auto-translate new chapters with a chosen engine and language pair; privacy settings let you download or remove offline language models.
+Long-press a passage and choose **Translate** to translate the page with DeepL: its language is detected, and the text goes into your device's language unless you pick another. Without a key, Librum uses DeepL's free web translator; adding a DeepL API key in the translation sheet or under **Privacy and personalisation → Translation settings** switches to the official DeepL API (free keys ending in `:fx` use DeepL's free API endpoint automatically). The translation sheet keeps a persistent cache, supports a personal glossary, saves words to the book journal, and can open a bilingual or translated reading view. **Reading tools** can auto-translate new chapters with a chosen language pair.
 
 Reading position is saved automatically, including when switching between scrolling and page turns; on a wide screen, pages can sit side by side. A resume panel shows the passage where you stopped. The book journal keeps free-form notes, characters, vocabulary saved from translation, and a session timeline, with optional spoiler protection in the journal and contents. Incognito reading pauses time tracking and position history while a book is open.
 
@@ -23,7 +23,7 @@ Tap a shelf tab to filter, or **+** to create a shelf. Smart shelves cover **Rea
 
 Removing a book moves it to **Recently deleted** with its saved places, position, and history, where it can be restored or deleted permanently. **Sync a folder** connects a document-tree folder; Librum checks it when the app starts and adds new EPUB, PDF, and TXT files by content hash without duplicates or removing anything. The library can be backed up to a zip file and restored later, exported as a JSON catalog, or backed up daily to a chosen folder. WebDAV upload and download use Basic Auth with the password kept only for the session. A home-screen widget shows the book in progress. Backups include books, notes, positions, and reading history.
 
-**Privacy and personalisation** adds a 4–8 digit app-lock PIN with fingerprint or face unlock on supported devices, incognito reading, a private shelf hidden from the main library, Pine/Moss/Clay app-icon choices, minimal navigation, and offline translation model management. Turning on the app lock protects Librum when it opens or returns from the background and guards the private shelf.
+**Privacy and personalisation** adds a 4–8 digit app-lock PIN with fingerprint or face unlock on supported devices, incognito reading, a private shelf hidden from the main library, Pine/Moss/Clay app-icon choices, minimal navigation, and translation settings for the DeepL API key, cache, and glossary. Turning on the app lock protects Librum when it opens or returns from the background and guards the private shelf.
 
 The **Notebook** holds bookmarks, highlights, and editable notes, with search, filters, sorting, Markdown and shareable quote cards, and export to Markdown, plain text, JSON, or PDF. Tap an entry to return to the passage. **Activity** shows foreground reading time by book, a seven-day chart, a daily streak, a four-week calendar, a 52-week heatmap, a daily goal with an optional reminder, a monthly challenge, personal records, reading insights, a reading wrapped summary, reading speed, a predicted finish date, and per-book statistics with session details. Tap a date to see how long you read.
 
@@ -59,9 +59,8 @@ The implementation, book jackets, launcher icon, and bundled stories were create
 
 - [Kotlin](https://kotlinlang.org), [Jetpack Compose](https://developer.android.com/jetpack/compose), [Material 3](https://m3.material.io), and the AndroidX libraries by Google and the Kotlin contributors (Apache License 2.0).
 - [Literata](https://github.com/googlefonts/literata) by the Literata Project Authors for titles and reading text (SIL Open Font License 1.1, see `licenses/Literata-OFL.txt`).
-- [jsoup](https://jsoup.org) by Jonathan Hedley for HTML parsing (MIT License), used by the EPUB importer and the optional Google Translate page.
-- [ML Kit Translation](https://developers.google.com/ml-kit/language/translation) by Google for on-device translation, subject to Google's ML Kit terms.
-- Google Translate's mobile web page for the optional online translation, subject to Google's Terms of Service.
+- [jsoup](https://jsoup.org) by Jonathan Hedley for HTML parsing (MIT License), used by the EPUB importer.
+- [DeepL](https://www.deepl.com) for optional online translation (free web translation by default, or the DeepL API with a key), subject to DeepL's terms.
 - [Robolectric](https://robolectric.org) (MIT License), [JUnit](https://junit.org) (Eclipse Public License 1.0), and [AndroidX Test](https://developer.android.com/training/testing) (Apache License 2.0) for the host tests.
 - The Android platform's PDF renderer for displaying PDF pages.
 - [Llunevie](https://github.com/Llunatics/Llunevie) for inspiring the choice of reader and collection features.

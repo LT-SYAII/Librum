@@ -1,21 +1,14 @@
 package app.librum.reader.ui.reader
 
-import com.google.mlkit.common.model.DownloadConditions
-import com.google.mlkit.nl.languageid.LanguageIdentification
-import com.google.mlkit.nl.translate.TranslateLanguage
-import com.google.mlkit.nl.translate.Translation
-import com.google.mlkit.nl.translate.TranslatorOptions
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
-import org.jsoup.Jsoup
+import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URLEncoder
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 /** A language offered by the translate sheet. */
 data class Language(val tag: String, val label: String)
@@ -23,7 +16,6 @@ data class Language(val tag: String, val label: String)
 val TranslateLanguages = listOf(
     Language("id", "Indonesian"),
     Language("en", "English"),
-    Language("ms", "Malay"),
     Language("es", "Spanish"),
     Language("fr", "French"),
     Language("de", "German"),
@@ -35,123 +27,185 @@ fun languageName(tag: String): String =
     if (tag == "auto") "detected language"
     else TranslateLanguages.firstOrNull { it.tag == tag }?.label ?: tag
 
-/** The language of a passage, guessed on device; "en" when nothing is clear. */
-suspend fun detectLanguage(text: String): String {
-    val identifier = LanguageIdentification.getClient()
-    try {
-        return suspendCancellableCoroutine { continuation ->
-            identifier.identifyLanguage(text.take(600))
-                .addOnSuccessListener { tag -> if (continuation.isActive) continuation.resume(if (tag == "und") "en" else tag) }
-                .addOnFailureListener { error -> if (continuation.isActive) continuation.resumeWithException(error) }
-        }
-    } finally {
-        identifier.close()
-    }
-}
+/** Keeps each request small; long pages are translated in pieces. */
+internal const val RequestLimit = 1200
 
-/** Keeps each web request small; long pages are translated in pieces to avoid rejection. */
-private const val RequestLimit = 1200
+/** DeepL handles long passages well, so a whole page travels as one field when it can. */
+private const val DeepLTextLimit = 20_000
+
+/** The public DeepL web endpoint used when no API key is saved. */
+internal const val DeepLWebUrl = "https://oneshot-free.www.deepl.com/v1/translate"
+
+/** The anonymous web endpoint accepts at most 1500 UTF-16 units per request. */
+private const val DeepLWebLimit = 1400
 
 /**
- * Translates with Google's web translators. The mobile page is tried first, then the lightweight
- * JSON endpoint used by Chrome. Both are unofficial and can be blocked; callers should offer ML Kit.
+ * The DeepL API language code for one of our tags. Source languages use the plain form;
+ * English as a target is pinned to US English, which is DeepL's default flavour.
  */
-suspend fun googleTranslate(text: String, source: String, target: String): String = withContext(Dispatchers.IO) {
-    pieces(text, RequestLimit).map { piece -> googlePiece(piece, source, target) }.joinToString(" ")
-}
-
-/** Tries each Google endpoint in turn; the Chrome dictionary endpoint is the most reliable. */
-private fun googlePiece(text: String, source: String, target: String): String {
-    val failures = ArrayList<String>()
-    for (engine in listOf(::translateClients5, ::translatePage, ::translateJson)) {
-        val result = runCatching { engine(text, source, target) }
-        if (result.isSuccess) return result.getOrThrow()
-        failures += result.exceptionOrNull()?.message ?: result.exceptionOrNull()?.javaClass?.simpleName ?: "failed"
+internal fun deepLCode(tag: String, target: Boolean = false): String {
+    val clean = tag.trim().lowercase()
+    return when (clean) {
+        "en" -> if (target) "EN-US" else "EN"
+        else -> clean.uppercase()
     }
-    throw IOException("Google Translate refused the request (${failures.joinToString("; ")}). Try ML Kit.")
 }
 
-private fun translateClients5(text: String, source: String, target: String): String {
-    val query = URLEncoder.encode(text, "UTF-8")
-    val url = URI("https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=$source&tl=$target&q=$query").toURL()
-    val connection = url.openConnection() as HttpURLConnection
-    connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Mobile Safari/537.36")
+/** Language codes for the free web endpoint, which expects lower-case BCP-47 tags. */
+internal fun deepLWebCode(tag: String, target: Boolean = false): String {
+    val clean = tag.trim().lowercase()
+    return when (clean) {
+        "en" -> if (target) "en-US" else "en"
+        else -> clean
+    }
+}
+
+/** DeepL free keys end with :fx and live on a separate host from Pro keys. */
+internal fun deepLUrl(apiKey: String): String =
+    if (apiKey.trim().endsWith(":fx")) "https://api-free.deepl.com/v2/translate"
+    else "https://api.deepl.com/v2/translate"
+
+internal fun deepLWebUrl(): String = DeepLWebUrl
+
+private fun deepLForm(texts: List<String>, source: String, target: String): String {
+    val fields = ArrayList<String>()
+    fields += "target_lang=" + URLEncoder.encode(deepLCode(target, target = true), "UTF-8")
+    if (source.isNotBlank() && source != "auto") {
+        fields += "source_lang=" + URLEncoder.encode(deepLCode(source), "UTF-8")
+    }
+    texts.forEach { piece ->
+        fields += "text=" + URLEncoder.encode(piece, "UTF-8")
+    }
+    return fields.joinToString("&")
+}
+
+/** Builds the form body for one official DeepL API request. */
+internal fun deepLBody(text: String, source: String, target: String): String =
+    deepLForm(pieces(text, DeepLTextLimit), source, target)
+
+/** Builds the JSON body for the public DeepL web endpoint. */
+internal fun deepLWebBody(text: String, source: String, target: String): String {
+    val payload = JSONObject()
+    val texts = JSONArray()
+    pieces(text, DeepLWebLimit).forEach { texts.put(it) }
+    payload.put("text", texts)
+    payload.put("target_lang", deepLWebCode(target, target = true))
+    if (source.isNotBlank() && source != "auto") payload.put("source_lang", deepLWebCode(source))
+    return payload.toString()
+}
+
+/**
+ * Translates with DeepL. A saved API key uses the official DeepL API; without one the app uses
+ * DeepL's free web translator, the same stateless endpoint as DeepL's browser extension.
+ */
+suspend fun deepLTranslate(text: String, source: String, target: String, apiKey: String): String = withContext(Dispatchers.IO) {
+    if (text.isBlank()) throw IOException("There is no text to translate.")
+    if (source.isNotBlank() && source != "auto" && source.equals(target, ignoreCase = true)) {
+        throw IllegalArgumentException("This page already seems to be in ${languageName(source)}")
+    }
+    val key = apiKey.trim()
+    if (key.isEmpty()) {
+        val chunks = pieces(text, DeepLWebLimit)
+        val translated = ArrayList<String>()
+        chunks.forEachIndexed { index, piece ->
+            if (index > 0) delay(250)
+            translated += deepLWebRequest(piece, source, target)
+        }
+        return@withContext translated.joinToString(" ")
+    }
+    val chunks = pieces(text, DeepLTextLimit)
+    chunks.chunked(50).map { batch -> deepLRequest(batch, source, target, key) }.joinToString(" ")
+}
+
+private fun deepLRequest(texts: List<String>, source: String, target: String, apiKey: String): String {
+    val body = deepLForm(texts, source, target).toByteArray(Charsets.UTF_8)
+    val connection = URI(deepLUrl(apiKey)).toURL().openConnection() as HttpURLConnection
+    connection.requestMethod = "POST"
+    connection.doOutput = true
+    connection.setRequestProperty("Authorization", "DeepL-Auth-Key $apiKey")
+    connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+    connection.setRequestProperty("Accept", "application/json")
+    connection.setFixedLengthStreamingMode(body.size)
     connection.connectTimeout = 15_000
-    connection.readTimeout = 20_000
+    connection.readTimeout = 30_000
     try {
+        connection.outputStream.use { it.write(body) }
         val status = connection.responseCode
-        if (status !in 200..299) throw IOException("HTTP $status")
-        val body = connection.inputStream.bufferedReader().use { it.readText() }
-        return translationFromClients5(body)
+        if (status !in 200..299) {
+            val detail = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val message = runCatching { JSONObject(detail).optString("message") }.getOrNull()?.takeIf { it.isNotBlank() }
+            throw IOException(deepLErrorMessage(status, message))
+        }
+        val payload = connection.inputStream.bufferedReader().use { it.readText() }
+        return translationFromDeepL(payload)
     } finally {
         connection.disconnect()
     }
 }
 
-/** Reads the flat (or segment-array) response of the Chrome dictionary endpoint. */
-internal fun translationFromClients5(body: String): String {
-    val array = JSONArray(body)
-    val translated = buildString {
-        for (index in 0 until array.length()) {
-            when (val item = array.opt(index)) {
-                is String -> append(item)
-                is JSONArray -> append(item.optString(0))
-            }
-        }
-    }
-    return translated.trim().ifEmpty { throw IOException("no translation in the response") }
-}
-
-private fun translatePage(text: String, source: String, target: String): String {
-    val query = URLEncoder.encode(text, "UTF-8")
-    val connection = URI("https://translate.google.com/m?sl=$source&tl=$target&q=$query").toURL().openConnection() as HttpURLConnection
+private fun deepLWebRequest(text: String, source: String, target: String): String {
+    val payload = JSONObject()
+    payload.put("text", JSONArray().put(text))
+    payload.put("target_lang", deepLWebCode(target, target = true))
+    if (source.isNotBlank() && source != "auto") payload.put("source_lang", deepLWebCode(source))
+    val body = payload.toString().toByteArray(Charsets.UTF_8)
+    val connection = URI(DeepLWebUrl).toURL().openConnection() as HttpURLConnection
+    connection.requestMethod = "POST"
+    connection.doOutput = true
+    connection.setRequestProperty("Authorization", "None")
+    connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+    connection.setRequestProperty("Accept", "application/json")
     connection.setRequestProperty(
         "User-Agent",
-        "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Mobile Safari/537.36",
+        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Mobile Safari/537.36",
     )
-    connection.setRequestProperty("Accept-Language", "en-US,en;q=0.9")
+    connection.setFixedLengthStreamingMode(body.size)
     connection.connectTimeout = 15_000
-    connection.readTimeout = 20_000
+    connection.readTimeout = 30_000
     try {
+        connection.outputStream.use { it.write(body) }
         val status = connection.responseCode
-        if (status !in 200..299) throw IOException("HTTP $status")
-        if ("sorry" in connection.url.toString()) throw IOException("Google asked for a captcha")
-        val html = connection.inputStream.bufferedReader().use { it.readText() }
-        return translationFromPage(html) ?: throw IOException("no translation in the response")
+        if (status !in 200..299) {
+            val detail = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            throw IOException(deepLWebErrorMessage(status, detail))
+        }
+        val response = connection.inputStream.bufferedReader().use { it.readText() }
+        return translationFromDeepL(response)
     } finally {
         connection.disconnect()
     }
 }
 
-/** Pulls the translated text out of Google Translate's mobile page. */
-internal fun translationFromPage(html: String): String? =
-    Jsoup.parse(html).selectFirst("div.result-container")?.text()?.takeIf { it.isNotBlank() }
-
-private fun translateJson(text: String, source: String, target: String): String {
-    val query = URLEncoder.encode(text, "UTF-8")
-    val url = URI("https://translate.googleapis.com/translate_a/single?client=gtx&dt=t&sl=$source&tl=$target&q=$query").toURL()
-    val connection = url.openConnection() as HttpURLConnection
-    connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Mobile Safari/537.36")
-    connection.connectTimeout = 15_000
-    connection.readTimeout = 20_000
-    try {
-        val status = connection.responseCode
-        if (status !in 200..299) throw IOException("HTTP $status")
-        val body = connection.inputStream.bufferedReader().use { it.readText() }
-        return translationFromJson(body)
-    } finally {
-        connection.disconnect()
-    }
+internal fun deepLErrorMessage(status: Int, detail: String? = null): String = when (status) {
+    400 -> "DeepL could not translate this text" + (detail?.let { ": $it" } ?: ".")
+    403 -> "DeepL rejected the API key. Check the key in Translation settings."
+    404 -> "DeepL could not find the translation service. Try again later."
+    429 -> "DeepL is busy right now. Try again in a moment."
+    456 -> "The DeepL quota for this billing period is used up."
+    in 500..599 -> "DeepL is having trouble right now. Try again in a moment."
+    else -> "DeepL refused the request (HTTP $status)" + (detail?.let { ": $it" } ?: ".")
 }
 
-/** Joins the translated segments of the JSON endpoint's response. */
-internal fun translationFromJson(body: String): String {
-    val segments = JSONArray(body).optJSONArray(0) ?: throw IOException("no translation in the response")
+internal fun deepLWebErrorMessage(status: Int, detail: String? = null): String = when (status) {
+    400 -> "DeepL could not translate this text. Try a shorter passage or check the language pair."
+    403 -> "DeepL refused the free web translation. Try again later or add a DeepL API key in Translation settings."
+    429 -> "DeepL is limiting free translations right now. Wait a moment, or add a DeepL API key in Translation settings."
+    in 500..599 -> "DeepL is having trouble right now. Try again in a moment."
+    else -> "DeepL refused the request (HTTP $status)" + (detail?.let { ": $it" } ?: ".")
+}
+
+/** Reads the translated text out of DeepL's JSON response. */
+internal fun translationFromDeepL(body: String): String {
+    val translations = JSONObject(body).optJSONArray("translations")
+        ?: throw IOException("no translation in the response")
     val translated = buildString {
-        for (index in 0 until segments.length()) {
-            val segment = segments.optJSONArray(index) ?: continue
-            val words = segment.optString(0)
-            if (words.isNotEmpty()) append(words)
+        for (index in 0 until translations.length()) {
+            val item = translations.optJSONObject(index) ?: continue
+            val words = item.optString("text")
+            if (words.isNotEmpty()) {
+                if (isNotEmpty()) append(' ')
+                append(words)
+            }
         }
     }
     return translated.trim().ifEmpty { throw IOException("no translation in the response") }
@@ -172,35 +226,4 @@ internal fun pieces(text: String, limit: Int): List<String> {
         start = end
     }
     return parts
-}
-
-/** Translates on device with ML Kit. The first use of a language pair downloads its model. */
-suspend fun mlkitTranslate(text: String, source: String, target: String): String {
-    val detected = if (source == "auto") detectLanguage(text) else source
-    val from = TranslateLanguage.fromLanguageTag(detected) ?: throw IllegalArgumentException("ML Kit does not support ${languageName(detected)}")
-    val to = TranslateLanguage.fromLanguageTag(target) ?: throw IllegalArgumentException("ML Kit does not support ${languageName(target)}")
-    if (from == to) throw IllegalArgumentException("This page already seems to be in ${languageName(detected)}")
-    val translator = Translation.getClient(
-        TranslatorOptions.Builder().setSourceLanguage(from).setTargetLanguage(to).build(),
-    )
-    try {
-        suspendCancellableCoroutine { continuation ->
-            translator.downloadModelIfNeeded(DownloadConditions.Builder().build())
-                .addOnSuccessListener { if (continuation.isActive) continuation.resume(Unit) }
-                .addOnFailureListener { error -> if (continuation.isActive) continuation.resumeWithException(mlkitFailure("download the $from-$to model", error)) }
-        }
-        val result = suspendCancellableCoroutine { continuation ->
-            translator.translate(text)
-                .addOnSuccessListener { translated -> if (continuation.isActive) continuation.resume(translated) }
-                .addOnFailureListener { error -> if (continuation.isActive) continuation.resumeWithException(mlkitFailure("translate $from to $to", error)) }
-        }
-        return result.ifBlank { throw IOException("ML Kit returned an empty translation") }
-    } finally {
-        translator.close()
-    }
-}
-
-private fun mlkitFailure(stage: String, error: Exception): IOException {
-    val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
-    return IOException("ML Kit could not $stage: $detail")
 }

@@ -25,8 +25,10 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -84,7 +86,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -129,6 +133,7 @@ import app.librum.reader.ui.location
 import app.librum.reader.ui.sharedJacket
 import app.librum.reader.ui.theme.LibrumMotion
 import app.librum.reader.ui.theme.LocalBrandColors
+import app.librum.reader.ui.theme.LocalReducedMotion
 import app.librum.reader.ui.theme.Literata
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
@@ -172,10 +177,11 @@ fun ReaderScreen(
     val fade = remember { Animatable(1f) }
     LaunchedEffect(timer) { if(timer>0) { delay((timer-System.currentTimeMillis()).coerceAtLeast(0)); onBack() } }
     val systemDark = isSystemInDarkTheme()
+    val reducedMotion = LocalReducedMotion.current
     val colors = remember(settings.palette, systemDark) { readerColors(settings.palette, systemDark) }
-    val paper by animateColorAsState(colors.background, tween(320), label = "paper")
-    val ink by animateColorAsState(colors.ink, tween(320), label = "ink")
-    val accent by animateColorAsState(colors.accent, tween(320), label = "accent")
+    val paper by animateColorAsState(colors.background, tween(if (reducedMotion) 0 else 320), label = "paper")
+    val ink by animateColorAsState(colors.ink, tween(if (reducedMotion) 0 else 320), label = "ink")
+    val accent by animateColorAsState(colors.accent, tween(if (reducedMotion) 0 else 320), label = "accent")
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val resolver = LocalFontFamilyResolver.current
@@ -294,7 +300,7 @@ fun ReaderScreen(
     LaunchedEffect(section, loadedSection, settings.autoTranslate, settings.pair, chapter != null) {
         if (settings.autoTranslate && !pdf && chapter != null && loadedSection == section && immersive == 0 &&
             autoOpened != "$bookId:$section") {
-            val storedPair = settings.pair.ifBlank { "0|auto|en" }
+            val storedPair = settings.pair.ifBlank { "deepl|auto|en" }
             if (storedPair != settings.pair) prefs.update { it.copy(pair = storedPair) }
             pair = storedPair
             immersive = 2
@@ -621,7 +627,8 @@ fun ReaderScreen(
                         AnimatedContent(
                             targetState = chapterTitle,
                             transitionSpec = {
-                                fadeIn(tween(LibrumMotion.Standard)) togetherWith fadeOut(tween(LibrumMotion.Quick))
+                                fadeIn(tween(if (reducedMotion) 0 else LibrumMotion.Standard)) togetherWith
+                                    fadeOut(tween(if (reducedMotion) 0 else LibrumMotion.Quick))
                             },
                             label = "chapter heading",
                         ) { title ->
@@ -716,8 +723,10 @@ fun ReaderScreen(
         AnimatedVisibility(
             visible = chrome,
             modifier = Modifier.align(Alignment.TopCenter),
-            enter = slideInVertically { -it } + fadeIn(),
-            exit = slideOutVertically { -it } + fadeOut(),
+            enter = slideInVertically(tween(if (reducedMotion) 0 else LibrumMotion.Standard)) { if (reducedMotion) 0 else -it } +
+                fadeIn(tween(if (reducedMotion) 0 else LibrumMotion.Standard)),
+            exit = slideOutVertically(tween(if (reducedMotion) 0 else LibrumMotion.Quick)) { if (reducedMotion) 0 else -it } +
+                fadeOut(tween(if (reducedMotion) 0 else LibrumMotion.Quick)),
         ) {
             ReaderTopBar(
                 book = current,
@@ -738,8 +747,11 @@ fun ReaderScreen(
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             AnimatedVisibility(
                 visible = chrome,
-                enter = slideInVertically { it } + fadeIn() + scaleIn(initialScale = 0.96f),
-                exit = slideOutVertically { it } + fadeOut(),
+                enter = slideInVertically(tween(if (reducedMotion) 0 else LibrumMotion.Standard)) { if (reducedMotion) 0 else it } +
+                    fadeIn(tween(if (reducedMotion) 0 else LibrumMotion.Standard)) +
+                    scaleIn(initialScale = if (reducedMotion) 1f else 0.96f),
+                exit = slideOutVertically(tween(if (reducedMotion) 0 else LibrumMotion.Quick)) { if (reducedMotion) 0 else it } +
+                    fadeOut(tween(if (reducedMotion) 0 else LibrumMotion.Quick)),
             ) {
                 ReaderControls(
                     container = if (colors.dark) Color(0xFF1F2724) else brand.cardSurface,
@@ -908,52 +920,65 @@ private fun ReaderTopBar(
 ) {
     // The bookmark lands with a bounce whenever this page becomes a saved place.
     val bounce = remember { Animatable(1f) }
+    val reduced = LocalReducedMotion.current
     LaunchedEffect(saved) {
         if (saved) {
-            bounce.snapTo(0.5f)
-            bounce.animateTo(1f, spring(dampingRatio = 0.38f, stiffness = Spring.StiffnessMedium))
+            if (reduced) {
+                bounce.snapTo(1f)
+            } else {
+                bounce.snapTo(0.5f)
+                bounce.animateTo(1f, spring(dampingRatio = 0.38f, stiffness = Spring.StiffnessMedium))
+            }
         }
     }
     val travelling = if (travelKey.isNotEmpty()) Modifier.sharedJacket(travelKey, visibility) else Modifier
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .background(paper.copy(alpha = 0.96f))
-            .height(56.dp)
-            .padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
-            Icon(LibrumIcons.ArrowLeft, contentDescription = "Back to library", tint = ink, modifier = Modifier.size(22.dp))
-        }
-        Jacket(book, Modifier.width(24.dp).then(travelling))
-        Spacer(Modifier.width(10.dp))
-        BasicText(
-            text = book.title + " · " + if (pdf) "Page ${section + 1}" else "Chapter ${section + 1}",
-            style = TextStyle(color = quiet, fontSize = 13.sp, lineHeight = 18.sp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(onClickLabel = "Open table of contents", onClick = onContents)
-                .padding(vertical = 6.dp),
-        )
-        IconButton(
-            onClick = onBookmark,
-            modifier = Modifier.size(44.dp).graphicsLayer {
-                scaleX = bounce.value
-                scaleY = bounce.value
-            },
+    Column(Modifier.fillMaxWidth().background(paper.copy(alpha = 0.97f))) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .height(56.dp)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                if (saved) LibrumIcons.BookmarkFilled else LibrumIcons.Bookmark,
-                contentDescription = if (saved) "Remove bookmark" else "Bookmark this place",
-                tint = if (saved) mark else ink,
-                modifier = Modifier.size(22.dp),
+            IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
+                Icon(LibrumIcons.ArrowLeft, contentDescription = "Back to library", tint = ink, modifier = Modifier.size(22.dp))
+            }
+            Jacket(
+                book,
+                Modifier
+                    .width(26.dp)
+                    .shadow(2.dp, RoundedCornerShape(2.dp))
+                    .then(travelling),
             )
+            Spacer(Modifier.width(10.dp))
+            BasicText(
+                text = book.title + " · " + if (pdf) "Page ${section + 1}" else "Chapter ${section + 1}",
+                style = TextStyle(color = quiet, fontFamily = Literata, fontSize = 14.sp, lineHeight = 19.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClickLabel = "Open table of contents", onClick = onContents)
+                    .padding(vertical = 6.dp),
+            )
+            IconButton(
+                onClick = onBookmark,
+                modifier = Modifier.size(44.dp).graphicsLayer {
+                    scaleX = bounce.value
+                    scaleY = bounce.value
+                },
+            ) {
+                Icon(
+                    if (saved) LibrumIcons.BookmarkFilled else LibrumIcons.Bookmark,
+                    contentDescription = if (saved) "Remove bookmark" else "Bookmark this place",
+                    tint = if (saved) mark else ink,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
         }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(quiet.copy(alpha = 0.12f)))
     }
 }
 
@@ -970,19 +995,21 @@ private fun ReaderControls(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .padding(horizontal = 18.dp, vertical = 10.dp)
             .height(64.dp)
-            .shadow(8.dp, CircleShape)
+            .shadow(10.dp, CircleShape)
             .clip(CircleShape)
-            .background(container),
+            .background(container)
+            .border(1.dp, content.copy(alpha = 0.08f), CircleShape),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ControlButton(LibrumIcons.Contents, "Table of contents", content, onContents)
         Box(
             Modifier
-                .size(48.dp)
+                .size(46.dp)
                 .clip(CircleShape)
+                .background(content.copy(alpha = 0.10f))
                 .clickable(onClick = onSettings)
                 .semantics { contentDescription = "Reading settings" },
             contentAlignment = Alignment.Center,
@@ -1022,24 +1049,44 @@ private fun ReaderFooter(
     track: Color,
 ) {
     val caption = TextStyle(color = quiet, fontSize = 12.sp, lineHeight = 16.sp)
-    val shown by animateFloatAsState(progress, tween(LibrumMotion.Standard), label = "reading progress")
+    val reduced = LocalReducedMotion.current
+    val shown by animateFloatAsState(
+        progress,
+        tween(if (reduced) 0 else LibrumMotion.Standard),
+        label = "reading progress",
+    )
     Column(
         Modifier
             .fillMaxWidth()
-            .background(paper.copy(alpha = 0.96f))
-            .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .background(paper.copy(alpha = 0.97f)),
     ) {
-        LinearProgressIndicator(
-            progress = { shown },
-            modifier = Modifier.fillMaxWidth().height(3.dp),
-            color = accent,
-            trackColor = track,
-            drawStopIndicator = {},
-        )
+        Box(Modifier.fillMaxWidth().height(1.dp).background(quiet.copy(alpha = 0.12f)))
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)
+                .height(4.dp),
+        ) {
+            val y = size.height / 2f
+            val stroke = size.height
+            drawLine(track, Offset(0f, y), Offset(size.width, y), strokeWidth = stroke, cap = StrokeCap.Round)
+            if (shown > 0f) {
+                drawLine(
+                    accent,
+                    Offset(0f, y),
+                    Offset((size.width * shown).coerceAtLeast(stroke), y),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
+                )
+            }
+        }
         Row(
-            Modifier.fillMaxWidth().padding(top = 5.dp),
+            Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             BasicText(text = left, style = caption, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(12.dp))

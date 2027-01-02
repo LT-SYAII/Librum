@@ -111,4 +111,17 @@ object LibrumIcons {
     val Star = pen("Star", false, "M12,3L14.8,8.7L21,9.6L16.5,14L17.6,20.2L12,17.3L6.4,20.2L7.5,14L3,9.6L9.2,8.7Z")
     val Pin = pen("Pin", false, "M9,4L15,4L14,10L18,14L6,14L10,10Z", "M12,14L12,21")
     val Folder = pen("Folder", false, "M3.5,6.5Q3.5,5 5,5L9.5,5L11.5,7.5L19,7.5Q20.5,7.5 20.5,9L20.5,18Q20.5,19.5 19,19.5L5,19.5Q3.5,19.5 3.5,18Z")
+
+    val ArrowRight = pen("ArrowRight", false, "M5,12L19,12", "M13,6L19,12L13,18")
+    val Target = pen("Target", false, circle(12f, 12f, 8.5f), circle(12f, 12f, 4.5f), dot(12f, 12f))
+    val Trophy = pen(
+        "Trophy", false,
+        "M8,4L16,4L16,10Q16,14.5 12,15Q8,14.5 8,10Z",
+        "M8,6L5,6Q5,10.5 8.5,11",
+        "M16,6L19,6Q19,10.5 15.5,11",
+        "M12,15L12,19",
+        "M8.5,20L15.5,20",
+    )
+    val Calendar = pen("Calendar", false, box(4f, 5.5f, 16f, 14.5f, 2.2f), "M4,10L20,10", "M8,3.5L8,7", "M16,3.5L16,7")
+    val Sparkle = pen("Sparkle", false, "M12,3L13.8,9.2L20,11L13.8,12.8L12,19L10.2,12.8L4,11L10.2,9.2Z")
 }

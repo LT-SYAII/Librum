@@ -1,12 +1,15 @@
 package app.librum.reader.ui.library
 
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -16,7 +19,7 @@ import app.librum.reader.ui.LibrumIcons
 import app.librum.reader.ui.*
 import app.librum.reader.ui.AppLockGate
 import app.librum.reader.ui.PinSettingsSection
-import app.librum.reader.ui.reader.OfflineModelsPanel
+import app.librum.reader.ui.reader.TranslationSettingsPanel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -31,20 +34,36 @@ fun LibraryAppearanceDialog(settings: AppSettings, dismiss: () -> Unit) {
     val authors by settings.showAuthors.collectAsState()
     val progress by settings.showProgress.collectAsState()
     val accent by settings.accent.collectAsState()
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text("Library appearance") },
-        text = {
-            Column {
-                Text("Cover width: $width dp", style = MaterialTheme.typography.labelLarge)
-                Slider(width.toFloat(), { settings.setCoverWidth(it.toInt()) }, valueRange = 76f..180f)
-                Toggle("Show authors under covers", authors, settings::setShowAuthors)
-                Toggle("Show reading progress on covers", progress, settings::setShowProgress)
-                Choices("Accent colour", listOf("Pine", "Moss", "Clay"), accent, settings::setAccent)
+    val brand = app.librum.reader.ui.theme.LocalBrandColors.current
+    Panel("Library appearance", dismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.medium)
+                .background(brand.cardSurface)
+                .padding(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Cover width",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = brand.muted,
+                    modifier = Modifier.weight(1f),
+                )
+                Text("$width dp", style = MaterialTheme.typography.labelLarge, color = brand.ink)
             }
-        },
-        confirmButton = { TextButton(dismiss) { Text("Done") } },
-    )
+            Slider(width.toFloat(), { settings.setCoverWidth(it.toInt()) }, valueRange = 76f..180f)
+            Toggle("Show authors under covers", authors, settings::setShowAuthors)
+            Toggle("Show reading progress on covers", progress, settings::setShowProgress)
+        }
+        Choices("Accent colour", listOf("Pine", "Moss", "Clay"), accent, settings::setAccent)
+        Text(
+            "Changes apply to the library right away.",
+            style = MaterialTheme.typography.bodySmall,
+            color = brand.muted,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
 }
 
 @Composable
@@ -242,12 +261,17 @@ fun PrivacyPanel(store: LibraryStore, settings: AppSettings, onPrivateShelf: () 
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        TextButton({ offline = true }) { Text("Offline translation languages") }
+        TextButton({ offline = true }) { Text("Translation settings") }
+        Text(
+            "Translation settings hold the optional DeepL API key, cache, and glossary.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Text(
             "Backup, WebDAV sync, folder sync and library appearance are in the Library menu.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-    if (offline) OfflineModelsPanel { offline = false }
+    if (offline) TranslationSettingsPanel { offline = false }
 }

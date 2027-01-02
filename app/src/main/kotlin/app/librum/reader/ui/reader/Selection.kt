@@ -58,7 +58,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import app.librum.reader.ui.motionMillis
 import app.librum.reader.ui.theme.LibrumMotion
+import app.librum.reader.ui.theme.LocalReducedMotion
 import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.min
@@ -208,8 +210,10 @@ fun SelectableText(
             }
             AnimatedVisibility(
                 visible = !selection.dragging,
-                enter = fadeIn(tween(LibrumMotion.Quick)) + scaleIn(initialScale = 0.92f),
-                exit = fadeOut(tween(LibrumMotion.Quick)) + scaleOut(targetScale = 0.96f),
+                enter = fadeIn(tween(motionMillis(LibrumMotion.Quick))) +
+                    scaleIn(initialScale = if (LocalReducedMotion.current) 1f else 0.92f),
+                exit = fadeOut(tween(motionMillis(LibrumMotion.Quick))) +
+                    scaleOut(targetScale = if (LocalReducedMotion.current) 1f else 0.96f),
             ) {
                 val top = min(head.top, tail.top)
                 val bottom = max(head.bottom, tail.bottom)

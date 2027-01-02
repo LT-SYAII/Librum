@@ -79,11 +79,10 @@ fun ParallelReader(
     onAnchor: (Int) -> Unit, onClose: () -> Unit, onNext: () -> Unit,
 ) {
     val parts = choice.split('|')
-    val engine = parts.getOrElse(0) { "" }
     val from = parts.getOrElse(1) { "auto" }
     val to = parts.getOrElse(2) { "en" }
     val context = LocalContext.current
-    val cacheKey = "$choice|${source.hashCode()}"
+    val cacheKey = "deepl|$from|$to|${source.hashCode()}"
     var translation by remember(choice, source) { mutableStateOf(TranslationMemory.get(cacheKey) ?: TranslationTools.cached(context, cacheKey)) }
     var error by remember(choice, source) { mutableStateOf<String?>(null) }
     var attempt by remember(choice, source) { mutableIntStateOf(0) }
@@ -91,7 +90,7 @@ fun ParallelReader(
         if (translation != null) return@LaunchedEffect
         error = null
         try {
-            val raw = if (engine == "ml") mlkitTranslate(source, from, to) else googleTranslate(source, from, to)
+            val raw = deepLTranslate(source, from, to, TranslationTools.deepLApiKey(context))
             val translated = TranslationTools.applyGlossary(raw, TranslationTools.glossary(context))
             TranslationMemory.put(cacheKey, translated)
             TranslationTools.cache(context, cacheKey, translated)
@@ -120,7 +119,7 @@ fun ParallelReader(
                 Column(Modifier.weight(1f)) {
                     Text(if (mode == 2) "Translated reading" else "Bilingual reading", style = MaterialTheme.typography.titleLarge)
                     Text(
-                        "${languageName(to)} - ${if (engine == "ml") "ML Kit on device" else "Google online"}",
+                        "${languageName(to)} - DeepL",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.quiet,
                     )

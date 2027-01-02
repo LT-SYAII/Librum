@@ -16,6 +16,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -31,10 +32,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -72,6 +75,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -88,11 +92,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -121,18 +128,26 @@ import app.librum.reader.data.genre
 import app.librum.reader.data.pinned
 import app.librum.reader.data.series
 import app.librum.reader.data.seriesIndex
+import app.librum.reader.ui.EmptyArtwork
+import app.librum.reader.ui.PillTag
 import app.librum.reader.ui.PinPromptDialog
 import app.librum.reader.ui.LibrumChip
 import app.librum.reader.ui.LibrumIcons
+import app.librum.reader.ui.LibrumSearchField
+import app.librum.reader.ui.ProgressLine
+import app.librum.reader.ui.SectionHeading
 import app.librum.reader.ui.estimatedMinutesLeft
 import app.librum.reader.ui.location
+import app.librum.reader.ui.motionMillis
 import app.librum.reader.ui.sharedJacket
 import app.librum.reader.ui.theme.LibrumMotion
 import app.librum.reader.ui.theme.LocalBrandColors
+import app.librum.reader.ui.theme.LocalReducedMotion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.time.LocalDate
 
 private val StatusNames = listOf("All", "Unread", "Reading", "Finished")
 
@@ -150,6 +165,7 @@ fun LibraryScreen(
     val shelves by store.shelves.collectAsStateWithLifecycle()
     val marks by store.marks.collectAsStateWithLifecycle()
     val byBook by store.byBook.collectAsStateWithLifecycle()
+    val daily by store.daily.collectAsStateWithLifecycle()
     val importing by store.importProgress.collectAsStateWithLifecycle()
     val sort by settings.sort.collectAsStateWithLifecycle()
     val listView by settings.listView.collectAsStateWithLifecycle()
@@ -168,6 +184,7 @@ fun LibraryScreen(
     var unlockPrivate by remember { mutableStateOf(false) }
     val privateOpen by store.privateShelf.collectAsStateWithLifecycle()
     var shelfName by rememberSaveable { mutableStateOf<String?>(null) }
+    var seriesFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var status by rememberSaveable { mutableIntStateOf(-1) }
     var statusFiltering by remember { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -185,6 +202,14 @@ fun LibraryScreen(
     var restoring by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val compact = LocalConfiguration.current.screenWidthDp < 360
+    val reducedMotion = LocalReducedMotion.current
+    val fadeInMillis = if (reducedMotion) 0 else 160
+    val fadeOutMillis = if (reducedMotion) 0 else 120
+    val today = LocalDate.now()
+    val todayMillis = daily[today.toString()] ?: 0L
+
+    LaunchedEffect(Unit) { store.refreshStats() }
 
     fun toggle(id: String) {
         if (!chosen.remove(id)) chosen += id
@@ -241,7 +266,7 @@ fun LibraryScreen(
 
     val shelf = shelves.indexOf(shelfName)
     val needle = query.trim()
-    val shown = remember(books, shelfName, status, needle, sort, favoritesOnly) {
+    val shown = remember(books, shelfName, seriesFilter, status, needle, sort, favoritesOnly) {
         val smart: (Book) -> Boolean = when (shelfName) {
             null -> { _ -> true }
             SmartReading -> { book -> book.status == Book.READING }
@@ -251,7 +276,8 @@ fun LibraryScreen(
             else -> { book -> book.shelf == shelfName }
         }
         val matching = books.filter { book ->
-            smart(book) && (status < 0 || book.status == status) && (!favoritesOnly || book.favorite()) &&
+            smart(book) && (seriesFilter == null || book.series() == seriesFilter) &&
+                (status < 0 || book.status == status) && (!favoritesOnly || book.favorite()) &&
                 (needle.isEmpty() || book.title.contains(needle, true) || book.author.contains(needle, true) ||
                     book.series().contains(needle, true) || book.genre().contains(needle, true))
         }
@@ -278,7 +304,8 @@ fun LibraryScreen(
     val recent = remember(books, featured) {
         books.filter { it.opened > 0 && it.id != featured?.id }.sortedByDescending { it.opened }.take(8)
     }
-    val browsing = !selecting && !searching && needle.isEmpty() && shelfName == null && status < 0 && !favoritesOnly && !privateOpen
+    val browsing = !selecting && !searching && needle.isEmpty() && shelfName == null && seriesFilter == null &&
+        status < 0 && !favoritesOnly && !privateOpen
 
     fun togglePrivate() {
         if (store.privateShelf.value) {
@@ -313,27 +340,19 @@ fun LibraryScreen(
         topBar = {
             AnimatedContent(
                 targetState = searching,
-                transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
+                transitionSpec = { fadeIn(tween(fadeInMillis)) togetherWith fadeOut(tween(fadeOutMillis)) },
                 label = "library bar",
             ) { isSearching ->
                 if (isSearching) {
                     LaunchedEffect(Unit) { focus.requestFocus() }
                     TopAppBar(
                         title = {
-                            TextField(
+                            LibrumSearchField(
                                 value = query,
                                 onValueChange = { query = it },
-                                modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                                placeholder = { Text("Search title or author") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                                colors = TextFieldDefaults.colors(
-                                    focusedContainerColor = Color.Transparent,
-                                    unfocusedContainerColor = Color.Transparent,
-                                    focusedIndicatorColor = Color.Transparent,
-                                    unfocusedIndicatorColor = Color.Transparent,
-                                ),
+                                placeholder = "Search title or author",
+                                modifier = Modifier.focusRequester(focus),
+                                onSearch = { focusManager.clearFocus() },
                             )
                         },
                         navigationIcon = {
@@ -342,10 +361,33 @@ fun LibraryScreen(
                                 query = ""
                             }) { Icon(LibrumIcons.ArrowLeft, contentDescription = "Close search") }
                         },
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                     )
                 } else {
                     TopAppBar(
-                        title = { Text(if (privateOpen) "Private shelf" else "Library", style = MaterialTheme.typography.displaySmall) },
+                        title = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (!privateOpen) {
+                                    Box(
+                                        Modifier
+                                            .size(34.dp)
+                                            .clip(RoundedCornerShape(11.dp))
+                                            .background(MaterialTheme.colorScheme.primary),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            LibrumIcons.OpenBook,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.size(19.dp),
+                                        )
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                }
+                                Text(if (privateOpen) "Private shelf" else "Library", style = MaterialTheme.typography.displaySmall)
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                         actions = {
                             IconButton(onClick = { searching = true }) {
                                 Icon(LibrumIcons.Search, contentDescription = "Search books", modifier = Modifier.size(22.dp))
@@ -355,6 +397,12 @@ fun LibraryScreen(
                                     Icon(LibrumIcons.Sliders, contentDescription = "Library options", modifier = Modifier.size(22.dp))
                                 }
                                 DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                                    Text(
+                                        "Sort",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp),
+                                    )
                                     AppSettings.Sort.ALL.forEach { option ->
                                         DropdownMenuItem(
                                             text = { Text(AppSettings.Sort.label(option)) },
@@ -369,7 +417,13 @@ fun LibraryScreen(
                                             },
                                         )
                                     }
-                                    HorizontalDivider()
+                                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                                    Text(
+                                        "Organise",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
+                                    )
                                     DropdownMenuItem(
                                         text = { Text("Reading status") },
                                         leadingIcon = { Icon(LibrumIcons.CheckSquare, contentDescription = null) },
@@ -384,6 +438,13 @@ fun LibraryScreen(
                                         text = { Text("Select books") },
                                         leadingIcon = { Icon(LibrumIcons.CheckSquare, contentDescription = null) },
                                         onClick = { sortMenu = false; selecting = true },
+                                    )
+                                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                                    Text(
+                                        "Backup and sync",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
                                     )
                                     DropdownMenuItem(
                                         text = { Text("Back up library") },
@@ -400,7 +461,13 @@ fun LibraryScreen(
                                         leadingIcon = { Icon(LibrumIcons.Download, contentDescription = null) },
                                         onClick = { sortMenu = false; exportPicker.launch("Librum catalog.json") },
                                     )
-                                    HorizontalDivider()
+                                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                                    Text(
+                                        "Appearance and privacy",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
+                                    )
                                     DropdownMenuItem(
                                         text = { Text("Library appearance") },
                                         leadingIcon = { Icon(LibrumIcons.Palette, contentDescription = null) },
@@ -441,8 +508,8 @@ fun LibraryScreen(
         bottomBar = {
             AnimatedVisibility(
                 visible = selecting,
-                enter = slideInVertically(tween(LibrumMotion.Standard)) { it } + fadeIn(tween(LibrumMotion.Standard)),
-                exit = slideOutVertically(tween(LibrumMotion.Quick)) { it } + fadeOut(tween(LibrumMotion.Quick)),
+                enter = slideInVertically(tween(motionMillis(LibrumMotion.Standard))) { if (reducedMotion) 0 else it } + fadeIn(tween(motionMillis(LibrumMotion.Standard))),
+                exit = slideOutVertically(tween(motionMillis(LibrumMotion.Quick))) { it } + fadeOut(tween(motionMillis(LibrumMotion.Quick))),
             ) {
                 SelectionBar(
                     count = chosen.size,
@@ -477,17 +544,46 @@ fun LibraryScreen(
                         )
                     }
                 }
+                if (browsing && !compact && books.isNotEmpty()) {
+                    item(key = "quick", span = { GridItemSpan(maxLineSpan) }) {
+                        QuickStats(
+                            books = books.size,
+                            reading = books.count { it.status == Book.READING },
+                            todayMillis = todayMillis,
+                        )
+                    }
+                    item(key = "smart", span = { GridItemSpan(maxLineSpan) }) {
+                        SmartShelves(
+                            books = books,
+                            onSmart = { shelfName = it; favoritesOnly = false; seriesFilter = null },
+                            onFavorites = { favoritesOnly = true; shelfName = null; seriesFilter = null },
+                        )
+                    }
+                    if (books.any { it.series().isNotBlank() }) {
+                        item(key = "series", span = { GridItemSpan(maxLineSpan) }) {
+                            SeriesStrip(books, seriesFilter) { seriesFilter = it }
+                        }
+                    }
+                }
                 if (browsing && books.size > 9 && recent.isNotEmpty()) {
                     item(key = "recent", span = { GridItemSpan(maxLineSpan) }) { RecentlyOpened(recent) { read(it, "tile-${it.id}") } }
                 }
                 item(key = "shelves", span = { GridItemSpan(maxLineSpan) }) {
                     Column {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                if (shown.size == 1) "1 book" else "${shown.size} books",
-                                style = MaterialTheme.typography.titleLarge,
-                                modifier = Modifier.weight(1f),
-                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    if (browsing) "Your books" else if (shown.size == 1) "1 book" else "${shown.size} books",
+                                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
+                                )
+                                if (browsing && books.isNotEmpty()) {
+                                    Text(
+                                        "${books.size} ${if (books.size == 1) "book" else "books"} on your shelves",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = LocalBrandColors.current.muted,
+                                    )
+                                }
+                            }
                             IconButton(onClick = { settings.setListView(!listView) }) {
                                 Icon(
                                     if (listView) LibrumIcons.Grid else LibrumIcons.List,
@@ -495,16 +591,21 @@ fun LibraryScreen(
                                 )
                             }
                             if (!selecting && !searching && books.isNotEmpty()) {
-                                FilledTonalButton(onClick = onImport, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+                                FilledTonalButton(
+                                    onClick = onImport,
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                ) {
                                     Icon(LibrumIcons.Import, contentDescription = "Import books", modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(8.dp))
+                                    Spacer(Modifier.width(7.dp))
                                     Text("Import")
                                 }
                             }
                         }
                         if (!searching) {
-                            ShelfChips(shelves, shelf, shelfName, status, favoritesOnly,
+                            ShelfChips(shelves, shelf, shelfName, seriesFilter, status, favoritesOnly,
                                 onClearStatus = { status = -1 },
+                                onClearSeries = { seriesFilter = null },
                                 onFavorite = { favoritesOnly = !favoritesOnly },
                                 onSelect = { shelfName = shelves.getOrNull(it); favoritesOnly = false },
                                 onSmart = { shelfName = if (shelfName == it) null else it },
@@ -542,7 +643,13 @@ fun LibraryScreen(
                 }
                 if (shown.isEmpty()) {
                     item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
-                        EmptyLibrary(books.isEmpty(), onImport) { status = -1; shelfName = null; query = ""; favoritesOnly = false }
+                        EmptyLibrary(books.isEmpty(), onImport) {
+                            status = -1
+                            shelfName = null
+                            query = ""
+                            favoritesOnly = false
+                            seriesFilter = null
+                        }
                     }
                 }
             }
@@ -755,20 +862,26 @@ fun LibraryScreen(
 @Composable
 private fun ImportBanner(importing: Pair<Int, Int>?) {
     if (importing == null) return
+    val brand = LocalBrandColors.current
     Row(
-        Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .background(brand.cardSurface)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         val (done, total) = importing
         val shown by animateFloatAsState(
             targetValue = done.toFloat() / total,
-            animationSpec = tween(LibrumMotion.Standard),
+            animationSpec = tween(motionMillis(LibrumMotion.Standard)),
             label = "import progress",
         )
         LinearProgressIndicator(
             progress = { shown },
             modifier = Modifier.width(72.dp).height(4.dp),
+            drawStopIndicator = {},
         )
         Text(
             if (total == 1) "Importing book…" else "Importing book $done of $total…",
@@ -790,31 +903,66 @@ private fun ReadingDesk(
     val brand = LocalBrandColors.current
     val left = estimatedMinutesLeft(book.percent, byBook)
     val place = if (book.pdf()) "Page ${book.section + 1}" else "Chapter ${book.section + 1}"
+    val eyebrow = when (book.status) {
+        Book.READING -> if (book.percent > 0) "$place · ${book.percent}% read" else place
+        Book.FINISHED -> "Finished"
+        else -> "Up next"
+    }
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.large)
+            .clip(RoundedCornerShape(28.dp))
             .background(brand.desk)
-            .clickable(onClick = onOpen)
-            .padding(16.dp),
+            .clickable(onClickLabel = "Open book", onClick = onOpen)
+            .padding(18.dp),
     ) {
-        val width = (maxWidth * 0.3f).coerceIn(72.dp, 112.dp)
-        val travelling = if (jacketKey != null) Modifier.sharedJacket(jacketKey, visibility) else Modifier
-        Jacket(book, Modifier.align(Alignment.CenterStart).width(width).shadow(4.dp, RoundedCornerShape(5.dp)).then(travelling))
-        Column(Modifier.fillMaxWidth().padding(start = width + 16.dp).align(Alignment.CenterStart)) {
-            Text(
-                when (book.status) {
-                    Book.READING -> "$place · ${book.percent}%"
-                    Book.FINISHED -> "Finished"
-                    else -> "Up next"
-                },
-                style = MaterialTheme.typography.labelMedium,
-                color = brand.deskLabel,
+        Canvas(Modifier.matchParentSize()) {
+            drawCircle(
+                color = brand.deskAccent.copy(alpha = 0.07f),
+                radius = size.minDimension * 0.55f,
+                center = Offset(size.width * 0.92f, size.height * 0.04f),
             )
+            drawCircle(
+                color = brand.deskAccent.copy(alpha = 0.05f),
+                radius = size.minDimension * 0.32f,
+                center = Offset(size.width * 0.72f, size.height),
+            )
+        }
+        val width = (maxWidth * 0.32f).coerceIn(76.dp, 118.dp)
+        val travelling = if (jacketKey != null) Modifier.sharedJacket(jacketKey, visibility) else Modifier
+        Box(Modifier.align(Alignment.CenterStart)) {
+            Box(
+                Modifier
+                    .width(width)
+                    .aspectRatio(144f / 206f)
+                    .offset(x = 6.dp, y = 5.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(brand.deskAccent.copy(alpha = 0.2f)),
+            )
+            Jacket(
+                book,
+                Modifier
+                    .width(width)
+                    .shadow(6.dp, RoundedCornerShape(5.dp))
+                    .then(travelling),
+            )
+        }
+        Column(Modifier.fillMaxWidth().padding(start = width + 18.dp).align(Alignment.CenterStart)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(brand.deskAccent))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    eyebrow,
+                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.3.sp),
+                    color = brand.deskLabel,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Text(
                 book.title,
-                modifier = Modifier.padding(top = 4.dp),
-                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(top = 6.dp),
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 23.sp, lineHeight = 29.sp),
                 color = brand.onDesk,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -825,23 +973,39 @@ private fun ReadingDesk(
                 color = brand.deskMeta,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp),
             )
             if (book.status == Book.READING) {
-                LinearProgressIndicator(
-                    progress = { book.percent / 100f },
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(4.dp),
-                    color = brand.deskAccent,
-                    trackColor = brand.goalTrack,
-                    drawStopIndicator = {},
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DeskProgress(
+                        progress = book.percent / 100f,
+                        color = brand.deskAccent,
+                        track = brand.goalTrack,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        "${book.percent}%",
+                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.sp),
+                        color = brand.deskAccent,
+                    )
+                }
+                if (left != null) Text(
+                    "About $left min left",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = brand.deskMeta,
+                    modifier = Modifier.padding(top = 6.dp),
                 )
-                if (left != null) Text("About $left min left", style = MaterialTheme.typography.bodySmall,
-                    color = brand.deskMeta, modifier = Modifier.padding(top = 6.dp))
             }
             Button(
                 onClick = onOpen,
+                shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = brand.deskAccent, contentColor = brand.onDeskAccent),
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-                modifier = Modifier.padding(top = 8.dp),
+                modifier = Modifier.padding(top = 10.dp),
             ) {
                 Icon(LibrumIcons.OpenBook, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
@@ -860,9 +1024,194 @@ private fun ReadingDesk(
 }
 
 @Composable
+private fun DeskProgress(progress: Float, color: Color, track: Color, modifier: Modifier = Modifier) {
+    val shown by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(motionMillis(LibrumMotion.Standard)),
+        label = "desk progress",
+    )
+    Canvas(modifier.height(5.dp)) {
+        val radius = size.height / 2f
+        drawRoundRect(track, cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius, radius))
+        if (shown > 0f) {
+            drawRoundRect(
+                color,
+                size = androidx.compose.ui.geometry.Size((size.width * shown).coerceAtLeast(size.height), size.height),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius, radius),
+            )
+        }
+    }
+}
+
+private fun shortReadTime(millis: Long): String {
+    val minutes = millis / 60_000
+    return when {
+        millis <= 0 -> "0 min"
+        minutes < 60 -> "$minutes min"
+        minutes % 60 == 0L -> "${minutes / 60}h"
+        else -> "${minutes / 60}h ${minutes % 60}m"
+    }
+}
+
+@Composable
+private fun QuickStats(books: Int, reading: Int, todayMillis: Long) {
+    val brand = LocalBrandColors.current
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        StatTile("Books", books.toString(), LibrumIcons.Library, brand.accentSoft, brand.onAccentSoft, Modifier.weight(1f))
+        StatTile("Reading", reading.toString(), LibrumIcons.OpenBook, brand.claySoft, brand.onClaySoft, Modifier.weight(1f))
+        StatTile("Today", shortReadTime(todayMillis), LibrumIcons.Clock, brand.goldSoft, brand.onGoldSoft, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun StatTile(label: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, background: Color, content: Color, modifier: Modifier = Modifier) {
+    Column(
+        modifier
+            .clip(MaterialTheme.shapes.medium)
+            .background(background)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(17.dp))
+        Text(
+            value,
+            style = MaterialTheme.typography.titleLarge.copy(fontFamily = app.librum.reader.ui.theme.Literata, fontSize = 21.sp, lineHeight = 26.sp),
+            color = content,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 7.dp),
+        )
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp),
+            color = content.copy(alpha = 0.78f),
+            maxLines = 1,
+            modifier = Modifier.padding(top = 1.dp),
+        )
+    }
+}
+
+@Composable
+private fun SmartShelves(books: List<Book>, onSmart: (String) -> Unit, onFavorites: () -> Unit) {
+    val reading = books.count { it.status == Book.READING }
+    val finished = books.count { it.status == Book.FINISHED }
+    val unread = books.count { it.status == Book.UNREAD }
+    val favorites = books.count { it.favorite() }
+    Column {
+        SectionHeading("Smart shelves", modifier = Modifier.padding(bottom = 10.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                SmartShelfCard("Reading now", "$reading ${if (reading == 1) "book" else "books"}", LibrumIcons.OpenBook, 1) { onSmart(SmartReading) }
+            }
+            item {
+                SmartShelfCard("Finished", "$finished ${if (finished == 1) "book" else "books"}", LibrumIcons.CheckSquare, 2) { onSmart(SmartFinished) }
+            }
+            item {
+                SmartShelfCard("Unopened", "$unread ${if (unread == 1) "book" else "books"}", LibrumIcons.Bookmark, 3) { onSmart(SmartUnopened) }
+            }
+            item {
+                SmartShelfCard("Favorites", "$favorites ${if (favorites == 1) "book" else "books"}", LibrumIcons.Star, 4) { onFavorites() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmartShelfCard(title: String, meta: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tone: Int, onClick: () -> Unit) {
+    val brand = LocalBrandColors.current
+    val (background, content) = when (tone) {
+        1 -> brand.accentSoft to brand.onAccentSoft
+        2 -> brand.claySoft to brand.onClaySoft
+        3 -> brand.goldSoft to brand.onGoldSoft
+        else -> brand.moonSoft to brand.onMoonSoft
+    }
+    Column(
+        Modifier
+            .width(150.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .background(background)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(13.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(30.dp).clip(CircleShape).background(content.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(16.dp))
+            }
+            Spacer(Modifier.weight(1f))
+            Icon(LibrumIcons.ArrowRight, contentDescription = null, tint = content.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
+        }
+        Text(
+            title,
+            style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+            color = content,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 10.dp),
+        )
+        Text(
+            meta,
+            style = MaterialTheme.typography.bodySmall,
+            color = content.copy(alpha = 0.78f),
+            maxLines = 1,
+            modifier = Modifier.padding(top = 1.dp),
+        )
+    }
+}
+
+@Composable
+private fun SeriesStrip(books: List<Book>, active: String?, onPick: (String?) -> Unit) {
+    val brand = LocalBrandColors.current
+    val groups = remember(books) {
+        books.filter { it.series().isNotBlank() }
+            .groupBy { it.series() }
+            .toList()
+            .sortedBy { it.first.lowercase() }
+    }
+    Column {
+        SectionHeading("Series", modifier = Modifier.padding(bottom = 10.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(groups, key = { it.first }) { group ->
+                val name = group.first
+                val list = group.second
+                val first = list.minByOrNull { it.seriesIndex() } ?: list.first()
+                Row(
+                    Modifier
+                        .width(196.dp)
+                        .clip(MaterialTheme.shapes.medium)
+                        .background(if (active == name) brand.accentSoft else brand.cardSurface)
+                        .clickable(role = Role.Button) { onPick(if (active == name) null else name) }
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Jacket(first, Modifier.width(36.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            name,
+                            style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                            color = if (active == name) brand.onAccentSoft else brand.ink,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "${list.size} ${if (list.size == 1) "book" else "books"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (active == name) brand.onAccentSoft.copy(alpha = 0.8f) else brand.muted,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ShelfChips(
-    shelves: List<String>, selected: Int, shelfName: String?, status: Int, favoritesOnly: Boolean,
-    onClearStatus: () -> Unit, onFavorite: () -> Unit, onSelect: (Int) -> Unit,
+    shelves: List<String>, selected: Int, shelfName: String?, seriesFilter: String?, status: Int, favoritesOnly: Boolean,
+    onClearStatus: () -> Unit, onClearSeries: () -> Unit, onFavorite: () -> Unit, onSelect: (Int) -> Unit,
     onSmart: (String) -> Unit, onNew: () -> Unit,
 ) {
     Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -876,13 +1225,26 @@ private fun ShelfChips(
                 onClick = onClearStatus,
                 label = { Text(StatusNames[status + 1]) },
                 trailingIcon = { Icon(LibrumIcons.Close, "Clear status filter", Modifier.size(16.dp)) },
+                shape = RoundedCornerShape(12.dp),
             )
-            LibrumChip("All", selected < 0 && shelfName == null && !favoritesOnly) { onSelect(-1) }
+            if (seriesFilter != null) FilterChip(
+                selected = true,
+                onClick = onClearSeries,
+                label = { Text(seriesFilter, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                trailingIcon = { Icon(LibrumIcons.Close, "Clear series filter", Modifier.size(16.dp)) },
+                shape = RoundedCornerShape(12.dp),
+            )
+            LibrumChip("All", selected < 0 && shelfName == null && !favoritesOnly && seriesFilter == null) { onSelect(-1) }
             shelves.forEachIndexed { index, name ->
                 LibrumChip(name, index == selected) { onSelect(index) }
             }
-            FilterChip(favoritesOnly, onFavorite, { Text("Favorites") },
-                leadingIcon = { Icon(LibrumIcons.Star, null, Modifier.size(16.dp)) })
+            FilterChip(
+                favoritesOnly,
+                onFavorite,
+                { Text("Favorites") },
+                leadingIcon = { Icon(LibrumIcons.Star, null, Modifier.size(16.dp)) },
+                shape = RoundedCornerShape(12.dp),
+            )
             LibrumChip("Reading", shelfName == SmartReading) { onSmart(SmartReading) }
             LibrumChip("Finished", shelfName == SmartFinished) { onSmart(SmartFinished) }
             LibrumChip("Unopened", shelfName == SmartUnopened) { onSmart(SmartUnopened) }
@@ -907,10 +1269,19 @@ private fun BookTile(
     showAuthors: Boolean = true,
     showProgress: Boolean = true,
 ) {
+    val brand = LocalBrandColors.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val lift by animateDpAsState(if (pressed) 5.dp else 2.dp, spring(stiffness = Spring.StiffnessMediumLow), label = "lift")
-    val scale by animateFloatAsState(if (pressed) 0.95f else 1f, spring(dampingRatio = 0.6f), label = "scale")
+    val lift by animateDpAsState(
+        if (pressed) 5.dp else 2.dp,
+        tween(motionMillis(LibrumMotion.Quick)),
+        label = "lift",
+    )
+    val scale by animateFloatAsState(
+        if (pressed) 0.95f else 1f,
+        tween(motionMillis(LibrumMotion.Quick)),
+        label = "scale",
+    )
     val travelling = if (jacketKey != null) Modifier.sharedJacket(jacketKey, visibility) else Modifier
 
     Column(
@@ -932,19 +1303,30 @@ private fun BookTile(
             },
     ) {
         Box(Modifier.fillMaxWidth()) {
-            Jacket(book, Modifier.fillMaxWidth().then(travelling).shadow(lift, RoundedCornerShape(4.dp)))
+            Jacket(book, Modifier.fillMaxWidth().then(travelling).shadow(lift, RoundedCornerShape(6.dp)))
             if (showProgress && (book.percent > 0 || book.status != Book.UNREAD)) {
-                LinearProgressIndicator(
-                    progress = { if (book.status == Book.FINISHED) 1f else book.percent / 100f },
+                ProgressLine(
+                    progress = if (book.status == Book.FINISHED) 1f else book.percent / 100f,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(4.dp)
                         .clip(RoundedCornerShape(bottomStart = 4.dp, bottomEnd = 4.dp)),
-                    color = LocalBrandColors.current.deskAccent,
-                    trackColor = Color.Black.copy(alpha = 0.28f),
-                    drawStopIndicator = {},
+                    height = 4.dp,
+                    color = brand.deskAccent,
+                    track = Color.Black.copy(alpha = 0.28f),
                 )
+            }
+            if (book.status == Book.FINISHED && !selecting) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(brand.deskAccent),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(LibrumIcons.Check, contentDescription = null, tint = brand.onDeskAccent, modifier = Modifier.size(13.dp))
+                }
             }
             if (selecting) {
                 Checkbox(
@@ -957,18 +1339,25 @@ private fun BookTile(
         }
         Text(
             book.title,
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontFamily = app.librum.reader.ui.theme.Literata,
+                fontWeight = FontWeight.Medium,
+                fontSize = 14.sp,
+                lineHeight = 19.sp,
+            ),
+            color = brand.ink,
             minLines = 2,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp),
+            modifier = Modifier.padding(top = 9.dp),
         )
         if (showAuthors && book.author.isNotBlank()) Text(
             book.author,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = brand.muted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 2.dp),
         )
     }
 }
@@ -983,44 +1372,68 @@ private fun BookRow(
     selected: Boolean = false,
     onSelect: () -> Unit = {},
 ) {
+    val brand = LocalBrandColors.current
+    val shape = MaterialTheme.shapes.medium
+    val (pillBackground, pillContent) = when (book.status) {
+        Book.READING -> brand.accentSoft to brand.onAccentSoft
+        Book.FINISHED -> brand.claySoft to brand.onClaySoft
+        else -> brand.goldSoft to brand.onGoldSoft
+    }
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
+            .clip(shape)
+            .background(if (selected) brand.accentSoft else brand.cardSurface)
             .combinedClickable(
                 onClick = if (selecting) onSelect else onRead,
                 onLongClick = if (selecting) onSelect else onMore,
             )
-            .padding(horizontal = 4.dp, vertical = 10.dp),
+            .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Jacket(book, Modifier.width(54.dp).then(jacket))
-        Spacer(Modifier.width(16.dp))
+        Jacket(book, Modifier.width(52.dp).then(jacket))
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(book.title, style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp, lineHeight = 24.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
-                book.author,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                book.title,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontFamily = app.librum.reader.ui.theme.Literata,
+                    fontSize = 18.sp,
+                    lineHeight = 24.sp,
+                ),
+                color = brand.ink,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (book.author.isNotBlank()) Text(
+                book.author,
+                style = MaterialTheme.typography.bodySmall,
+                color = brand.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 1.dp),
+            )
             if (book.status == Book.READING) {
-                LinearProgressIndicator(
-                    progress = { book.percent / 100f },
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(4.dp),
-                    color = LocalBrandColors.current.progressFill,
-                    trackColor = LocalBrandColors.current.progressTrack,
-                    drawStopIndicator = {},
+                ProgressLine(
+                    progress = book.percent / 100f,
+                    modifier = Modifier.padding(top = 8.dp),
+                    height = 4.dp,
                 )
             }
-            Text(
-                if (book.status == Book.READING) "${book.location()}, ${book.percent}% read" else book.statusLabel(),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                modifier = Modifier.padding(top = 6.dp),
-            )
+            Row(
+                Modifier.padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PillTag(book.statusLabel(), background = pillBackground, content = pillContent)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    book.location(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = brand.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         if (selecting) {
             Checkbox(checked = selected, onCheckedChange = { onSelect() })
@@ -1033,23 +1446,32 @@ private fun BookRow(
 /** Books touched recently, so a half-read book is one tap away. */
 @Composable
 private fun RecentlyOpened(books: List<Book>, onOpen: (Book) -> Unit) {
+    val brand = LocalBrandColors.current
     Column(Modifier.fillMaxWidth()) {
-        Text("Recently opened", style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp))
+        SectionHeading("Recently opened", meta = "${books.size} books", modifier = Modifier.padding(bottom = 10.dp))
         LazyRow(
-            Modifier.fillMaxWidth().padding(top = 10.dp),
+            Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             items(books, key = { it.id }) { book ->
                 Column(
                     Modifier
-                        .width(76.dp)
+                        .width(82.dp)
                         .clip(MaterialTheme.shapes.small)
                         .clickable { onOpen(book) },
                 ) {
                     Jacket(book, Modifier.fillMaxWidth())
+                    if (book.status != Book.UNREAD || book.percent > 0) {
+                        ProgressLine(
+                            progress = if (book.status == Book.FINISHED) 1f else book.percent / 100f,
+                            modifier = Modifier.padding(top = 5.dp),
+                            height = 3.dp,
+                        )
+                    }
                     Text(
                         book.title,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = app.librum.reader.ui.theme.Literata, letterSpacing = 0.sp),
+                        color = brand.ink,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 6.dp),
@@ -1069,7 +1491,7 @@ private fun SelectionBar(
     onRemove: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 8.dp) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1084,43 +1506,41 @@ private fun SelectionBar(
             )
             IconButton(onClick = onShelf, enabled = count > 0) { Icon(LibrumIcons.Library, "Move to shelf") }
             IconButton(onClick = onStatus, enabled = count > 0) { Icon(LibrumIcons.CheckSquare, "Reading status") }
-            IconButton(onClick = onRemove, enabled = count > 0) { Icon(LibrumIcons.Trash, "Remove selected books") }
+            IconButton(onClick = onRemove, enabled = count > 0) {
+                Icon(LibrumIcons.Trash, "Remove selected books", tint = if (count > 0) MaterialTheme.colorScheme.error else LocalBrandColors.current.muted)
+            }
         }
     }
 }
 
 @Composable
 private fun EmptyLibrary(noBooks: Boolean, onImport: () -> Unit, onClear: () -> Unit) {
+    val brand = LocalBrandColors.current
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            Modifier.size(88.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                LibrumIcons.OpenBook,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(44.dp),
-            )
-        }
+        EmptyArtwork("books")
         Text(
             if (noBooks) "Your first shelf is ready" else "No books match",
             style = MaterialTheme.typography.headlineSmall,
+            color = brand.ink,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 20.dp),
+            modifier = Modifier.padding(top = 12.dp),
         )
         Text(
             if (noBooks) "Import an EPUB, PDF, or text file to start reading." else "Try another shelf, status, or search.",
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = brand.muted,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 8.dp),
         )
         if (noBooks) {
-            Button(onClick = onImport, modifier = Modifier.padding(top = 20.dp)) { Text("Import books") }
+            Button(
+                onClick = onImport,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.padding(top = 20.dp),
+            ) { Text("Import books") }
         } else {
             TextButton(onClick = onClear, modifier = Modifier.padding(top = 12.dp)) { Text("Show all books") }
         }

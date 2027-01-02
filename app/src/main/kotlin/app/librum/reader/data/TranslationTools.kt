@@ -38,6 +38,14 @@ object TranslationTools {
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    /** The DeepL API key the reader supplied. Empty until the reader saves one. */
+    fun deepLApiKey(context: Context): String =
+        prefs(context).getString("deeplApiKey", "").orEmpty().trim()
+
+    fun setDeepLApiKey(context: Context, key: String) {
+        prefs(context).edit().putString("deeplApiKey", key.trim()).apply()
+    }
+
     fun glossary(context: Context): List<Pair<String, String>> {
         val raw = prefs(context).getString("glossary", "[]").orEmpty()
         val array = runCatching { JSONArray(raw) }.getOrElse { JSONArray() }

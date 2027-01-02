@@ -3,6 +3,7 @@
 package app.librum.reader.ui.theme
 
 import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -14,6 +15,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -70,6 +72,21 @@ data class BrandColors(
     val goalTrack: Color,
     /** A quiet bar in the seven-day chart. */
     val weekBar: Color,
+    /** One step above [cardSurface], for primary cards and raised sheets. */
+    val surfaceRaised: Color,
+    /** Thin borders between quiet surfaces. */
+    val hairline: Color,
+    /** Soft Lime-tinted fill for selected states and illustration shapes. */
+    val accentSoft: Color,
+    val onAccentSoft: Color,
+    /** Soft Terracotta-tinted fill. */
+    val claySoft: Color,
+    val onClaySoft: Color,
+    /** Soft Moon-tinted fill. */
+    val goldSoft: Color,
+    val onGoldSoft: Color,
+    val moonSoft: Color,
+    val onMoonSoft: Color,
 )
 
 private fun lightBrand() = BrandColors(
@@ -98,6 +115,16 @@ private fun lightBrand() = BrandColors(
     onMarkClay = Color(0xFF3A2114),
     goalTrack = Color(0xFF2C6A5E),
     weekBar = Color(0xFF648373),
+    surfaceRaised = Color(0xFFFFFFFF),
+    hairline = Color(0xFFDEE4DA),
+    accentSoft = Color(0xFFE3EED4),
+    onAccentSoft = Color(0xFF143A30),
+    claySoft = Color(0xFFF5E0D2),
+    onClaySoft = Color(0xFF5B2F1A),
+    goldSoft = Color(0xFFF4EAC5),
+    onGoldSoft = Color(0xFF4E4215),
+    moonSoft = Color(0xFFF7EDCB),
+    onMoonSoft = Color(0xFF4A3B12),
 )
 
 private fun darkBrand() = BrandColors(
@@ -126,9 +153,22 @@ private fun darkBrand() = BrandColors(
     onMarkClay = Color(0xFFF4D4C1),
     goalTrack = Color(0xFF2A4A40),
     weekBar = Color(0xFF648D7A),
+    surfaceRaised = Color(0xFF202623),
+    hairline = Color(0xFF2F3732),
+    accentSoft = Color(0xFF1F3D32),
+    onAccentSoft = Color(0xFFCDEBD3),
+    claySoft = Color(0xFF432D23),
+    onClaySoft = Color(0xFFF6D7C2),
+    goldSoft = Color(0xFF3B3319),
+    onGoldSoft = Color(0xFFF2E6B8),
+    moonSoft = Color(0xFF3A2F1C),
+    onMoonSoft = Color(0xFFF8EAB8),
 )
 
 val LocalBrandColors = staticCompositionLocalOf { lightBrand() }
+
+/** True when the system asks apps to remove animations (animator duration scale is off). */
+val LocalReducedMotion = staticCompositionLocalOf { false }
 
 val Pine = Color(0xFF16473F)
 val PineDeep = Color(0xFF0E332C)
@@ -215,7 +255,9 @@ private val DarkScheme: ColorScheme = darkColorScheme(
 
 /** Literata carries reading and titles; the default sans carries everything you operate. */
 val LibrumTypography = Typography(
+    displayMedium = TextStyle(fontFamily = Literata, fontWeight = FontWeight.Medium, fontSize = 36.sp, lineHeight = 44.sp, letterSpacing = (-0.5).sp),
     displaySmall = TextStyle(fontFamily = Literata, fontWeight = FontWeight.Medium, fontSize = 30.sp, lineHeight = 38.sp, letterSpacing = (-0.4).sp),
+    headlineLarge = TextStyle(fontFamily = Literata, fontWeight = FontWeight.Normal, fontSize = 30.sp, lineHeight = 38.sp, letterSpacing = (-0.2).sp),
     headlineMedium = TextStyle(fontFamily = Literata, fontWeight = FontWeight.Normal, fontSize = 28.sp, lineHeight = 36.sp, letterSpacing = (-0.2).sp),
     headlineSmall = TextStyle(fontFamily = Literata, fontWeight = FontWeight.Normal, fontSize = 24.sp, lineHeight = 32.sp),
     titleLarge = TextStyle(fontFamily = Literata, fontWeight = FontWeight.Normal, fontSize = 21.sp, lineHeight = 28.sp),
@@ -240,11 +282,11 @@ object LibrumMotion {
 }
 
 val LibrumShapes = Shapes(
-    extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-    small = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-    medium = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
-    large = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
-    extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(32.dp),
+    extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(7.dp),
+    small = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+    medium = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+    large = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
+    extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
 )
 
 private fun brand(dark: Boolean) = if (dark) darkBrand() else lightBrand()
@@ -302,7 +344,16 @@ fun LibrumTheme(
         if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     } else if (darkTheme) DarkScheme else LightScheme
     val scheme = withAccent(baseScheme, darkTheme, accent)
-    CompositionLocalProvider(LocalBrandColors provides brand(darkTheme, accent)) {
+    val context = LocalContext.current
+    val reducedMotion = remember(context) {
+        runCatching {
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        }.getOrDefault(false)
+    }
+    CompositionLocalProvider(
+        LocalBrandColors provides brand(darkTheme, accent),
+        LocalReducedMotion provides reducedMotion,
+    ) {
         MaterialTheme(colorScheme = scheme, typography = LibrumTypography, shapes = LibrumShapes, content = content)
     }
 }
